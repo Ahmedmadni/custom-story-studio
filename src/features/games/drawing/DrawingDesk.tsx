@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+} from "react";
 import {
   SlidersHorizontal,
   X,
@@ -277,7 +284,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     };
   }, [id, storageKey, attempt]);
 
-  function save() {
+  const save = useCallback(() => {
     const { done, undone } = history.current;
     setCounts([done.length, undone.length]);
     try {
@@ -287,7 +294,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     } catch {
       setMessage("تعذّر حفظ التغييرات على الجهاز. نزّل لوحتك للاحتفاظ بها.");
     }
-  }
+  }, [storageKey]);
   function record(mark: Mark) {
     history.current.done.push(mark);
     history.current.undone = [];
@@ -495,15 +502,42 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     setConfirmClear(false);
     setMessage("مُسحت الألوان. يمكنك التراجع لاستعادتها.");
   }
-  function step(back: boolean) {
-    if (active.current) return;
-    const { done, undone } = history.current;
-    const mark = (back ? done : undone).pop();
-    if (!mark) return;
-    (back ? undone : done).push(mark);
-    replay(canvas.current!.getContext("2d")!, boundary.current, done);
-    save();
-  }
+  const step = useCallback(
+    (back: boolean) => {
+      if (active.current) return;
+      const { done, undone } = history.current;
+      const mark = (back ? done : undone).pop();
+      if (!mark) return;
+      (back ? undone : done).push(mark);
+      replay(canvas.current!.getContext("2d")!, boundary.current, done);
+      save();
+    },
+    [save],
+  );
+  useEffect(() => {
+    if (load !== "ready") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        (!event.ctrlKey && !event.metaKey) ||
+        event.altKey ||
+        active.current ||
+        (event.target instanceof Element &&
+          event.target.closest("input, textarea, select, [contenteditable]"))
+      )
+        return;
+      const key = event.key.toLowerCase();
+      const back = key === "z" && !event.shiftKey;
+      const forward = (key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey);
+      if (!back && !forward) return;
+      const { done, undone } = history.current;
+      if (!(back ? done : undone).length) return;
+      event.preventDefault();
+      step(back);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [load, step]);
   function composed() {
     const output = document.createElement("canvas");
     output.width = PAPER;
@@ -777,7 +811,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
           </button>
           <button
             type="button"
-            title="تراجع"
+            title="تراجع (Ctrl/⌘ + Z)"
             aria-label="تراجع"
             disabled={!counts[0]}
             onClick={() => step(true)}
@@ -786,7 +820,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
           </button>
           <button
             type="button"
-            title="إعادة"
+            title="إعادة (Ctrl/⌘ + Shift + Z أو Ctrl + Y)"
             aria-label="إعادة"
             disabled={!counts[1]}
             onClick={() => step(false)}
