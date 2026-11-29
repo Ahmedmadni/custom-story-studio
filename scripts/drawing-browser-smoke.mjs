@@ -44,14 +44,17 @@ async function draw() {
   const stroke = await canvas.evaluate((element) => {
     const box = element.getBoundingClientRect();
     // Find an exposed horizontal strip, excluding the sticky tool rack and any overlay.
-    for (const y of [0.5, 0.6, 0.7, 0.4, 0.8, 0.3]) {
+    for (const y of [0.5, 0.6, 0.7, 0.4, 0.8, 0.3, 0.9, 0.2, 0.1]) {
       const start = { x: box.left + box.width * 0.35, y: box.top + box.height * y };
       const end = { x: box.left + box.width * 0.65, y: start.y };
       if ([start, end].every((p) => document.elementFromPoint(p.x, p.y) === element)) return { start, end };
     }
-    return null;
+    return { blocked: true, box: box.toJSON(), hits: [0.2, 0.5, 0.8].map((fraction) => {
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height * fraction);
+      return hit ? { tag: hit.tagName, className: String(hit.className) } : null;
+    }) };
   });
-  assert.ok(stroke, "No exposed canvas stroke path; sticky toolbar or overlay obscures the paper");
+  assert.ok(stroke && !stroke.blocked, "No exposed canvas stroke path: " + JSON.stringify(stroke));
   await page.mouse.move(stroke.start.x, stroke.start.y);
   await page.mouse.down();
   await page.mouse.move(stroke.end.x, stroke.end.y, { steps: 12 });
@@ -82,6 +85,7 @@ try {
   await page.getByRole("group", { name: "ألواني المحفوظة" }).waitFor();
   await page.screenshot({ path: join(artifacts, "phone-palette.png"), fullPage: false });
   await page.getByRole("button", { name: "إغلاق البالتة" }).click();
+  await page.locator(".color-flyout").waitFor({ state: "hidden" });
   console.log("Testing pointer drawing and persistence");
   await draw();
   await waitCount(1);
