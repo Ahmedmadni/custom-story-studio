@@ -3,7 +3,7 @@ export const PREPARED_DRAWINGS_CACHE = "kidzy-pwa-v2-prepared-drawings";
 type DrawingCache = Pick<Cache, "match" | "put">;
 
 export function drawingFiles(id: string) {
-  if (!/^[a-z0-9][a-z0-9-]*$/i.test(id)) throw new Error("Invalid drawing ID");
+  if (!/^[a-z0-9][a-z0-9_-]*$/i.test(id)) throw new Error("Invalid drawing ID");
   return [`/drawing/${id}.webp`, `/drawing/${id}-cover.webp`];
 }
 
