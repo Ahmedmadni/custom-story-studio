@@ -166,6 +166,14 @@ try {
   await page.screenshot({ path: join(artifacts, "tablet-landscape.png"), fullPage: true });
   await download(page.getByRole("button", { name: "صورة PNG" }), "drawing.png", [137, 80, 78, 71]);
   await download(page.getByRole("button", { name: "PDF للطباعة" }), "drawing.pdf", [37, 80, 68, 70]);
+  await page.goto(base + "/games/drawing?mine=true", { waitUntil: "domcontentloaded" });
+  const savedPreview = page.locator('.studio-free-card img[data-saved-artwork-preview]');
+  await page.locator(".studio-free-card").scrollIntoViewIfNeeded();
+  await savedPreview.waitFor({ state: "visible" });
+  assert.ok((await savedPreview.getAttribute("src")).startsWith("data:image/png;"));
+  assert.equal(await count(), 1, "Gallery thumbnail must not change saved history");
+  await page.screenshot({ path: join(artifacts, "personal-gallery-preview.png"), fullPage: true });
+  console.log("Personal gallery renders saved artwork without changing drawing history.");
   console.log("Kidzy browser smoke: palette, save/reload, undo/redo, landscape, PNG and PDF passed.");
 } catch (error) {
   console.error("Drawing diagnostic:", await page.evaluate((key) => ({

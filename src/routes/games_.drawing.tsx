@@ -5,6 +5,7 @@ import { Header } from "@/components/Header";
 import { Footer } from "@/components/Footer";
 import { collections, sheets, type Sheet } from "@/features/games/drawing/catalog";
 import { DrawingDesk } from "@/features/games/drawing/DrawingDesk";
+import { SavedArtworkPreview } from "@/features/games/drawing/SavedArtworkPreview";
 import { DrawingBackup } from "@/features/games/drawing/DrawingBackup";
 import { OfflineCollection } from "@/features/games/drawing/OfflineCollection";
 import { PwaInstallButton } from "@/features/games/drawing/PwaInstallButton";
@@ -50,7 +51,7 @@ export const Route = createFileRoute("/games_/drawing")({
 
 function Studio() {
   const { group, sheet, mine } = Route.useSearch();
-  const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [savedIds, setSavedIds] = useState<Map<string, string>>(new Map());
   const [lastSavedId, setLastSavedId] = useState<string | null>(null);
   const [checkedSaved, setCheckedSaved] = useState(false);
   const [query, setQuery] = useState("");
@@ -61,11 +62,12 @@ function Studio() {
   useEffect(() => {
     if (sheet) return;
     const refresh = () => {
-      const found = new Set<string>();
+      const found = new Map<string, string>();
       let last: string | null = null;
       try {
         for (const id of ["blank", ...sheets.map((item) => item.id)]) {
-          if (hasSavedArtwork(localStorage.getItem(drawingStorageKey(id)))) found.add(id);
+          const raw = localStorage.getItem(drawingStorageKey(id));
+          if (raw && hasSavedArtwork(raw)) found.set(id, raw);
         }
         const previous = localStorage.getItem(lastSavedDrawingKey);
         if (previous && found.has(previous)) last = previous;
@@ -236,7 +238,7 @@ function Studio() {
                   className="studio-card studio-free-card"
                 >
                   <div>
-                    <FilePlus2 size={64} aria-hidden="true" />
+                    <SavedArtworkPreview id="blank" raw={savedIds.get("blank")!} />
                   </div>
                   <span>
                     ورقتي الحرة <ArrowLeft size={16} />
@@ -251,13 +253,17 @@ function Studio() {
                   className="studio-card"
                 >
                   <div>
-                    <img
-                      src={"/drawing/" + s.id + "-cover.webp"}
-                      alt=""
-                      loading="lazy"
-                      width={300}
-                      height={400}
-                    />
+                    {mine && savedIds.has(s.id) ? (
+                      <SavedArtworkPreview id={s.id} raw={savedIds.get(s.id)!} />
+                    ) : (
+                      <img
+                        src={"/drawing/" + s.id + "-cover.webp"}
+                        alt=""
+                        loading="lazy"
+                        width={300}
+                        height={400}
+                      />
+                    )}
                     {savedIds.has(s.id) && <small className="studio-saved">قيد التلوين</small>}
                   </div>
                   <span>
