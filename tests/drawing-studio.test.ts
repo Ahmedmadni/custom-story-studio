@@ -29,7 +29,12 @@ import {
   smoothStroke,
   type Mark,
 } from "../src/features/games/drawing/paint";
-import { drawingStorageKey, hasSavedArtwork } from "../src/features/games/drawing/progress";
+import {
+  drawingStorageKey,
+  hasPaintAfterClear,
+  hasSavedArtwork,
+  lastSavedDrawingKey,
+} from "../src/features/games/drawing/progress";
 import { matchesDrawingSearch, matchesDrawingText } from "../src/features/games/drawing/search";
 
 describe("drawing studio", () => {
@@ -124,6 +129,9 @@ describe("drawing studio", () => {
     const clear: Mark = { tool: "clear", color: "#ffffff", size: 1, points: [[0, 0]] };
     const erase: Mark = { ...paint, tool: "eraser" };
     expect(drawingStorageKey("blank")).toBe("kidzy:desk:v1:blank");
+    expect(lastSavedDrawingKey).toBe("kidzy:desk:last-saved:v1");
+    expect(hasPaintAfterClear([paint, clear, erase])).toBe(false);
+    expect(hasPaintAfterClear([paint, clear, erase, paint])).toBe(true);
     expect(hasSavedArtwork(null)).toBe(false);
     expect(hasSavedArtwork(JSON.stringify([paint]))).toBe(true);
     expect(hasSavedArtwork(JSON.stringify([paint, clear]))).toBe(false);

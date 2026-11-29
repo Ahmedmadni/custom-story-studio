@@ -7,7 +7,11 @@ import { collections, sheets, type Sheet } from "@/features/games/drawing/catalo
 import { DrawingDesk } from "@/features/games/drawing/DrawingDesk";
 import { DrawingBackup } from "@/features/games/drawing/DrawingBackup";
 import { PwaInstallButton } from "@/features/games/drawing/PwaInstallButton";
-import { drawingStorageKey, hasSavedArtwork } from "@/features/games/drawing/progress";
+import {
+  drawingStorageKey,
+  hasSavedArtwork,
+  lastSavedDrawingKey,
+} from "@/features/games/drawing/progress";
 import { matchesDrawingSearch, matchesDrawingText } from "@/features/games/drawing/search";
 import { SITE_URL } from "@/lib/siteUrl";
 import deskStyles from "@/features/games/drawing/drawing.css?url";
@@ -46,6 +50,7 @@ export const Route = createFileRoute("/games_/drawing")({
 function Studio() {
   const { group, sheet, mine } = Route.useSearch();
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [lastSavedId, setLastSavedId] = useState<string | null>(null);
   const [checkedSaved, setCheckedSaved] = useState(false);
   const [query, setQuery] = useState("");
   const [displayedCount, setDisplayedCount] = useState(GALLERY_BATCH);
@@ -56,14 +61,18 @@ function Studio() {
     if (sheet) return;
     const refresh = () => {
       const found = new Set<string>();
+      let last: string | null = null;
       try {
         for (const id of ["blank", ...sheets.map((item) => item.id)]) {
           if (hasSavedArtwork(localStorage.getItem(drawingStorageKey(id)))) found.add(id);
         }
+        const previous = localStorage.getItem(lastSavedDrawingKey);
+        if (previous && found.has(previous)) last = previous;
       } catch {
         // The gallery remains available if local storage is disabled.
       }
       setSavedIds(found);
+      setLastSavedId(last);
       setCheckedSaved(true);
     };
     refresh();
@@ -107,6 +116,15 @@ function Studio() {
                 <Link to="/games/drawing" search={{ group, sheet: "blank", mine }}>
                   <FilePlus2 size={18} /> ورقة رسم حرّة
                 </Link>
+                {lastSavedId && (
+                  <Link
+                    to="/games/drawing"
+                    search={{ sheet: lastSavedId, mine: true }}
+                    className="studio-resume"
+                  >
+                    <ArrowLeft size={18} /> أكمل آخر رسمة
+                  </Link>
+                )}
                 <PwaInstallButton />
               </div>
               <div className="studio-fan" aria-hidden="true">
