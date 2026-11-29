@@ -112,6 +112,34 @@ describe("rounded brush corners", () => {
     }
   });
 
+  it("feathers new soft brush strokes without changing legacy rendering or core opacity", () => {
+    const layers: { width: number; alpha: number }[] = [];
+    const ctx = {
+      save: () => {},
+      restore: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      stroke() {
+        layers.push({ width: this.lineWidth, alpha: this.globalAlpha });
+      },
+      lineWidth: 0,
+      globalAlpha: 1,
+    } as unknown as CanvasRenderingContext2D;
+    const legacy: Mark = { tool: "brush", color: "#123456", size: 20, points, opacity: 0.5 };
+    expect(isMark(legacy)).toBe(true);
+    expect(usesWholeStroke(legacy)).toBe(false);
+    const mark: Mark = { ...legacy, curve: "rounded-v1" };
+    expect(isMark(mark)).toBe(true);
+    expect(usesWholeStroke(mark)).toBe(true);
+    smoothStroke(ctx, mark);
+    expect(layers).toHaveLength(3);
+    expect(layers[0].width).toBeCloseTo(20);
+    expect(layers[1].width).toBeCloseTo(17.2);
+    expect(layers[2].width).toBeCloseTo(13.2);
+    expect(1 - layers.reduce((remaining, layer) => remaining * (1 - layer.alpha), 1)).toBeCloseTo(0.5);
+  });
+
   it("keeps legacy stroke paths unchanged and draws new corners in one pass", () => {
     const path: Point[] = [];
     let strokes = 0;

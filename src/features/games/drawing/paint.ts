@@ -29,7 +29,7 @@ export interface Mark {
 export function supportsRoundedStroke(tool: Tool | undefined): boolean {
   return (
     tool === "marker" || tool === "watercolor" || tool === "ink" || tool === "pencil" ||
-    tool === "oil" || tool === "crayon" || tool === "colored-pencil"
+    tool === "oil" || tool === "crayon" || tool === "colored-pencil" || tool === "brush"
   );
 }
 
@@ -365,6 +365,17 @@ export function smoothStroke(ctx: CanvasRenderingContext2D, mark: Mark) {
   if (mark.tool === "watercolor") {
     path(mark.size * 1.45, 0.13);
     path(mark.size, 0.24);
+  } else if (mark.tool === "brush") {
+    // Feather the edge once per completed path, without dark segment joints.
+    // Correct the core alpha so the overlapping passes reach the chosen opacity.
+    const opacity = mark.opacity ?? 1;
+    const edge = 0.14;
+    const middle = 0.28;
+    const accumulated = 1 - (1 - opacity * edge) * (1 - opacity * middle);
+    const core = (opacity - accumulated) / ((1 - accumulated) * opacity);
+    path(mark.size, edge);
+    path(mark.size * 0.86, middle);
+    path(mark.size * 0.66, core);
   } else if (mark.tool === "ink") path(Math.max(1, mark.size * 0.42), 1);
   else if (mark.tool === "pencil") path(Math.max(1, mark.size * 0.32), 0.72);
   else if (mark.tool === "colored-pencil") path(Math.max(1, mark.size * 0.48), 0.78);
