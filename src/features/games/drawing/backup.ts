@@ -60,30 +60,63 @@ export function parseDrawingBackup(text: string, ids: readonly string[]): Drawin
   return backup as DrawingBackup;
 }
 
+type RestoreStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export type RestoreSnapshot = ReadonlyMap<string, string | null>;
+
+export function inspectDrawingRestore(
+  storage: Pick<Storage, "getItem">,
+  backup: DrawingBackup,
+): RestoreSnapshot {
+  return new Map(
+    Object.keys(backup.drawings).map((id) => {
+      const key = drawingStorageKey(id);
+      return [key, storage.getItem(key)];
+    }),
+  );
+}
+
 export function restoreDrawingBackup(
-  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">,
+  storage: RestoreStorage,
   backup: DrawingBackup,
   replace: boolean,
+  confirmed?: RestoreSnapshot,
 ): number {
   const changes: { key: string; previous: string | null; next: string }[] = [];
   for (const [id, marks] of Object.entries(backup.drawings)) {
     const key = drawingStorageKey(id);
     const previous = storage.getItem(key);
-    if (previous === null || replace) changes.push({ key, previous, next: JSON.stringify(marks) });
+    if (replace && confirmed && (!confirmed.has(key) || confirmed.get(key) !== previous)) {
+      throw new Error("تغيّرت الرسومات منذ اختيار الملف. اختر النسخة مجددًا قبل الاستبدال.");
+    }
+    if (previous === null || replace) {
+      const next = JSON.stringify(marks);
+      if (next !== previous) changes.push({ key, previous, next });
+    }
   }
+  const applied: typeof changes = [];
   try {
-    for (const { key, next } of changes) storage.setItem(key, next);
+    for (const change of changes) {
+      if (storage.getItem(change.key) !== change.previous) {
+        throw new Error("تغيّرت الرسومات أثناء الاستعادة.");
+      }
+      storage.setItem(change.key, change.next);
+      applied.push(change);
+    }
   } catch {
     try {
-      // Free space first, so restoring larger originals works after a quota error.
-      for (const { key } of changes) storage.removeItem(key);
-      for (const { key, previous } of changes) {
+      // Only roll back successful writes. Never delete an untouched original
+      // or overwrite a newer value detected in another tab.
+      if (applied.some(({ key, next }) => storage.getItem(key) !== next)) {
+        throw new Error("Concurrent change");
+      }
+      for (const { key } of applied) storage.removeItem(key);
+      for (const { key, previous } of applied) {
         if (previous !== null) storage.setItem(key, previous);
       }
     } catch {
       throw new Error("تعذّر إكمال الاستعادة. راجع رسوماتي قبل إعادة المحاولة.");
     }
-    throw new Error("تعذّر الحفظ على هذا الجهاز. لم تتغير الرسومات الموجودة.");
+    throw new Error("تعذّر إكمال الاستعادة. لم تُحفظ تغييرات النسخة الاحتياطية.");
   }
   return changes.length;
 }
