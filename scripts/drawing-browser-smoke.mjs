@@ -113,7 +113,7 @@ try {
     savedMarks: JSON.parse(localStorage.getItem(key) || "[]").length,
     status: document.querySelector(".desk-status")?.textContent,
     warning: document.querySelector(".desk-save-warning")?.textContent,
-    selectedTool: document.querySelector(\x27.pen-rack [aria-pressed="true"]\x27)?.textContent,
+    selectedTool: document.querySelector('.pen-rack [aria-pressed="true"]')?.textContent,
   }), storageKey).catch(() => null));
   await page.screenshot({ path: join(artifacts, "failure.png"), fullPage: true }).catch(() => {});
   throw error;
