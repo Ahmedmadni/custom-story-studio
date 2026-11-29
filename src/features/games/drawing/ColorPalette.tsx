@@ -2,7 +2,7 @@ import { useEffect, useState, type PointerEvent } from "react";
 import { Check, Pipette, Plus, Minus, X } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { palettes } from "./palettes";
-import { colorShades, savedColors } from "./controls";
+import { colorShades, MAX_PINNED_COLORS, savedColors } from "./controls";
 import { colorFromHsv, hsvFromColor, type Hsv } from "./color-plane";
 
 const pinsKey = "kidzy:desk:pinned-colors:v1";
@@ -59,7 +59,7 @@ export function ColorPalette({
   const [notice, setNotice] = useState("");
   useEffect(() => {
     try {
-      setPinned(savedColors(JSON.parse(localStorage.getItem(pinsKey) ?? "[]")));
+      setPinned(savedColors(JSON.parse(localStorage.getItem(pinsKey) ?? "[]"), MAX_PINNED_COLORS));
     } catch {
       /* Storage is optional. */
     }
@@ -282,7 +282,7 @@ export function ColorPalette({
             type="button"
             aria-label={isPinned ? "إزالة من ألواني" : "حفظ في ألواني"}
             title={isPinned ? "إزالة من ألواني" : "حفظ في ألواني"}
-            disabled={!isPinned && pinned.length >= 8}
+            disabled={!isPinned && pinned.length >= MAX_PINNED_COLORS}
             onClick={pin}
           >
             {isPinned ? <Minus size={18} /> : <Plus size={18} />}
@@ -295,7 +295,7 @@ export function ColorPalette({
         )}
         {pinned.length > 0 && (
           <>
-            <span className="desk-subtitle">ألواني ({pinned.length}/8)</span>
+            <span className="desk-subtitle">ألواني ({pinned.length}/{MAX_PINNED_COLORS})</span>
             <Swatches
               label="ألواني المحفوظة"
               entries={pinned.map((hex) => ({ name: hex, hex }))}

@@ -13,6 +13,7 @@ import {
   DEFAULT_TOOL_SETTINGS,
   hslToColor,
   ignoreTouch,
+  MAX_PINNED_COLORS,
   isStylusEraser,
   rememberColor,
   savedColors,
@@ -165,6 +166,13 @@ describe("drawing studio", () => {
       "#112233",
     ]);
     expect(savedColors({ colors: ["#aabbcc"] })).toEqual([]);
+  });
+  it("keeps up to 24 saved swatches across sessions without expanding recent colors", () => {
+    const colors = Array.from({ length: 30 }, (_, i) => `#${i.toString(16).padStart(6, "0")}`);
+    expect(savedColors(colors)).toEqual(colors.slice(0, 8));
+    expect(savedColors([...colors, "#00000A", "invalid"], MAX_PINNED_COLORS)).toEqual(
+      colors.slice(0, MAX_PINNED_COLORS),
+    );
   });
   it("blocks palm touches near the stylus and permits deliberate finger panning", () => {
     expect(ignoreTouch("touch", false, 1000, 1600, false)).toBe(true);

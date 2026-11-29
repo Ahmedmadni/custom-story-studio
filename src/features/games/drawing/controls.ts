@@ -1,6 +1,7 @@
 import type { Tool } from "./paint";
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+export const MAX_PINNED_COLORS = 24;
 
 export type PaintTool = Exclude<Tool, "fill" | "clear">;
 export type ToolSetting = { size: number; opacity: number };
@@ -120,14 +121,15 @@ export function rememberColor(recent: readonly string[], color: string): string[
   return [next, ...recent.filter((item) => item.toLowerCase() !== next)].slice(0, 8);
 }
 
-export function savedColors(value: unknown): string[] {
+export function savedColors(value: unknown, limit = 8): string[] {
   if (!Array.isArray(value)) return [];
   const colors: string[] = [];
+  const max = Math.min(MAX_PINNED_COLORS, Math.max(1, Math.trunc(limit) || 8));
   for (const color of value) {
     if (typeof color !== "string" || !HEX_COLOR.test(color)) continue;
     const normalized = color.toLowerCase();
     if (!colors.includes(normalized)) colors.push(normalized);
-    if (colors.length === 8) break;
+    if (colors.length === max) break;
   }
   return colors;
 }
