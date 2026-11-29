@@ -3,7 +3,7 @@ import { Check, Pipette, Plus, Minus, X } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { palettes } from "./palettes";
 import { colorShades, MAX_PINNED_COLORS, savedColors } from "./controls";
-import { colorFromHsv, hsvFromColor, type Hsv } from "./color-plane";
+import { colorFromHsv, colorPlanePoint, hsvFromColor, type Hsv } from "./color-plane";
 
 const pinsKey = "kidzy:desk:pinned-colors:v1";
 const paletteKey = "kidzy:desk:palette:v1";
@@ -51,7 +51,7 @@ export function ColorPalette({
   onPick: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"palette" | "mix">("palette");
+  const [tab, setTab] = useState<"palette" | "mix" | "saved">("palette");
   const [palette, setPalette] = useState<(typeof palettes)[number]["id"]>("bright");
   const [draft, setDraft] = useState(() => hsvFromColor(color));
   const [hexEntry, setHexEntry] = useState<string | null>(null);
@@ -69,7 +69,7 @@ export function ColorPalette({
         setPalette(savedPalette as (typeof palettes)[number]["id"]);
       }
       const savedTab = localStorage.getItem(paletteTabKey);
-      if (savedTab === "palette" || savedTab === "mix") setTab(savedTab);
+      if (savedTab === "palette" || savedTab === "mix" || savedTab === "saved") setTab(savedTab);
     } catch {
       /* The default palette remains available without storage. */
     }
@@ -93,13 +93,8 @@ export function ColorPalette({
     choose(colorFromHsv(next));
   }
   function movePoint(e: PointerEvent<HTMLDivElement>) {
-    const box = e.currentTarget.getBoundingClientRect();
-    const unit = (n: number) => Math.max(0, Math.min(1, n));
-    mix({
-      ...hsv,
-      saturation: unit((e.clientX - box.left) / box.width),
-      value: 1 - unit((e.clientY - box.top) / box.height),
-    });
+    const point = colorPlanePoint(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+    if (point) mix({ ...hsv, ...point });
   }
   function finishHex() {
     if (hexEntry === null) return;
@@ -168,6 +163,10 @@ export function ColorPalette({
           >
             مزج لون
           </button>
+          <button type="button" aria-pressed={tab === "saved"} onClick={() => {
+            setTab("saved");
+            remember(paletteTabKey, "saved");
+          }}>ألواني</button>
         </div>
         {tab === "palette" ? (
           <>
@@ -200,7 +199,7 @@ export function ColorPalette({
               choose={choose}
             />
           </>
-        ) : (
+        ) : tab === "mix" ? (
           <>
             <div
               className="color-plane"
@@ -212,6 +211,9 @@ export function ColorPalette({
                 movePoint(e);
               }}
               onPointerMove={(e) => {
+                if (e.currentTarget.hasPointerCapture(e.pointerId)) movePoint(e);
+              }}
+              onPointerUp={(e) => {
                 if (e.currentTarget.hasPointerCapture(e.pointerId)) movePoint(e);
               }}
             >
@@ -233,8 +235,7 @@ export function ColorPalette({
               value={Math.round(hsv.hue)}
               onChange={(e) => mix({ ...hsv, hue: Number(e.target.value) })}
             />
-            <details className="palette-numbers">
-              <summary>ضبط التشبّع والسطوع</summary>
+            <div className="palette-numbers" role="group" aria-label="ضبط التشبع والسطوع">
               {(["saturation", "value"] as const).map((key) => (
                 <label key={key}>
                   {key === "saturation" ? "التشبّع" : "السطوع"} · {Math.round(hsv[key] * 100)}٪
@@ -248,7 +249,20 @@ export function ColorPalette({
                   />
                 </label>
               ))}
-            </details>
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="desk-subtitle">ألواني ({pinned.length}/{MAX_PINNED_COLORS})</span>
+            {pinned.length ? (
+              <Swatches label="ألواني المحفوظة" entries={pinned.map((hex) => ({ name: hex, hex }))} selected={color} choose={choose} />
+            ) : <p className="desk-tool-hint">اضغط زر + لحفظ اللون الحالي.</p>}
+            {recent.length > 0 && (
+              <>
+                <span className="desk-subtitle">استخدمتها مؤخرًا</span>
+                <Swatches label="الألوان الأخيرة" entries={recent.map((hex) => ({ name: hex, hex }))} selected={color} choose={choose} />
+              </>
+            )}
           </>
         )}
         <div className="palette-actions">
@@ -292,28 +306,6 @@ export function ColorPalette({
           <p role="status" className="desk-subtitle">
             {notice}
           </p>
-        )}
-        {pinned.length > 0 && (
-          <>
-            <span className="desk-subtitle">ألواني ({pinned.length}/{MAX_PINNED_COLORS})</span>
-            <Swatches
-              label="ألواني المحفوظة"
-              entries={pinned.map((hex) => ({ name: hex, hex }))}
-              selected={color}
-              choose={choose}
-            />
-          </>
-        )}
-        {recent.length > 0 && (
-          <>
-            <span className="desk-subtitle">استخدمتها مؤخرًا</span>
-            <Swatches
-              label="الألوان الأخيرة"
-              entries={recent.map((hex) => ({ name: hex, hex }))}
-              selected={color}
-              choose={choose}
-            />
-          </>
         )}
       </PopoverContent>
     </Popover>
