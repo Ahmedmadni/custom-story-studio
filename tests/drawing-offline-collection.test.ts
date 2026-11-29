@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { drawingFiles, prepareDrawingCollection, PREPARED_DRAWINGS_CACHE } from "../src/features/games/drawing/offline-collection";
+import { drawingFiles, prepareDrawingCollection, PREPARED_DRAWINGS_CACHE, inspectPreparedCollection, removePreparedCollection } from "../src/features/games/drawing/offline-collection";
 import { sheets } from "../src/features/games/drawing/catalog";
 
 function fixture() {
@@ -45,6 +45,22 @@ describe("prepare offline collections", () => {
     expect(result.ready).toBe(0);
     const failing = { match: cache.match, put: async () => { throw new Error("quota"); } };
     expect((await prepareDrawingCollection(failing, ["a"], async () => image, () => {})).ready).toBe(0);
+  });
+  it("reports partial downloads and removes only selected collection files", async () => {
+    const { cache, files, image } = fixture();
+    await prepareDrawingCollection(cache, ["a", "b"], async () => image, () => {});
+    files.delete("/drawing/a-cover.webp");
+    expect(await inspectPreparedCollection(cache, ["a", "a"])).toEqual({
+      ready: 0, storedFiles: 1, total: 1,
+    });
+    const removal = { delete: async (url: string) => files.delete(url) };
+    await removePreparedCollection(removal as unknown as Cache, ["a"]);
+    expect(await inspectPreparedCollection(cache, ["a"])).toEqual({
+      ready: 0, storedFiles: 0, total: 1,
+    });
+    expect(await inspectPreparedCollection(cache, ["b"])).toEqual({
+      ready: 1, storedFiles: 2, total: 1,
+    });
   });
   it("stops preparing when leaving the collection", async () => {
     const { cache, files, image } = fixture();
