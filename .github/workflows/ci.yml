@@ -43,3 +43,50 @@ jobs:
 
       - name: Build
         run: bun run build
+
+  drawing-browser:
+    # Playwright 1.56.1 supports Ubuntu 24.04, not the newer ubuntu-latest image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VITE_SUPABASE_URL: https://test.invalid
+      VITE_SUPABASE_PUBLISHABLE_KEY: test-public-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install app dependencies
+        run: bun install --frozen-lockfile
+      - name: Check browser smoke script syntax
+        run: node --check scripts/drawing-browser-smoke.mjs
+      - name: Install pinned browser test runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/kidzy-browser" --no-save --package-lock=false playwright@1.56.1
+          node "$RUNNER_TEMP/kidzy-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Run drawing browser smoke
+        shell: bash
+        env:
+          KIDZY_BROWSER_ARTIFACTS: ${{ runner.temp }}/kidzy-browser-artifacts
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/kidzy-browser/node_modules/playwright
+        run: |
+          mkdir -p "$KIDZY_BROWSER_ARTIFACTS"
+          bun run dev --host 127.0.0.1 --port 4173 --strictPort > "$KIDZY_BROWSER_ARTIFACTS/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --max-time 5 http://127.0.0.1:4173/games/drawing?sheet=blank >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent --max-time 30 http://127.0.0.1:4173/games/drawing?sheet=blank >/dev/null
+          node scripts/drawing-browser-smoke.mjs
+      - name: Upload drawing verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drawing-browser-verification
+          path: ${{ runner.temp }}/kidzy-browser-artifacts
+          if-no-files-found: warn
+          retention-days: 7
