@@ -4,7 +4,9 @@ const CORE = `${VERSION}-core`;
 const ASSETS = `${VERSION}-assets`;
 const DRAWINGS = `${VERSION}-drawings`;
 const COVERS = `${VERSION}-covers`;
-const PREPARED = `${VERSION}-prepared-drawings`;
+// Keep this explicit-download cache name stable across app cache versions.
+// The existing name is retained to preserve downloads already saved by users.
+const PREPARED = "kidzy-pwa-v2-prepared-drawings";
 const PUBLIC_SHELL = "/games/drawing";
 
 // Keep only anonymous gallery HTML for offline navigation, including sheet links.
@@ -41,7 +43,7 @@ self.addEventListener("activate", (event) => {
       const names = await caches.keys();
       await Promise.all(
         names
-          .filter((name) => name.startsWith("kidzy-pwa-") && !name.startsWith(VERSION))
+          .filter((name) => name.startsWith("kidzy-pwa-") && name !== PREPARED && !name.startsWith(`${VERSION}-`))
           .map((name) => caches.delete(name)),
       );
       await self.clients.claim();

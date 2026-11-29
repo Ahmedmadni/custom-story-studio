@@ -39,6 +39,40 @@ function worker(online: boolean) {
 }
 
 describe("Kidzy PWA offline drawing", () => {
+
+  it("preserves explicit downloads when the app cache version changes", async () => {
+    const handlers = new Map<string, (event: unknown) => void>();
+    const names = [
+      "kidzy-pwa-v2-core",
+      "kidzy-pwa-v2-assets",
+      "kidzy-pwa-v2-prepared-drawings",
+      "kidzy-pwa-v3-core",
+      "unrelated-app-cache",
+    ];
+    const deleted: string[] = [];
+    const upgraded = workerSource.replace('const VERSION = "kidzy-pwa-v2";', 'const VERSION = "kidzy-pwa-v3";');
+    expect(upgraded).not.toBe(workerSource);
+    new Function("self", "caches", "fetch", "Response", upgraded)(
+      {
+        location: { origin: "https://kidzy.life" },
+        addEventListener: (name: string, handler: (event: unknown) => void) => handlers.set(name, handler),
+        clients: { claim: async () => {} },
+      },
+      {
+        keys: async () => names,
+        delete: async (name: string) => { deleted.push(name); return true; },
+      },
+      async () => { throw new Error("Unexpected network access"); },
+      {},
+    );
+    let pending: Promise<unknown> | undefined;
+    handlers.get("activate")!({
+      waitUntil: (value: Promise<unknown>) => { pending = value; },
+    });
+    await pending;
+    expect(deleted.sort()).toEqual(["kidzy-pwa-v2-assets", "kidzy-pwa-v2-core"]);
+  });
+
   it("serves network drawing resources even when cache storage fails", async () => {
     for (const failure of ["open", "match", "put", "trim"]) {
       const handlers = new Map<string, (event: unknown) => void>();
