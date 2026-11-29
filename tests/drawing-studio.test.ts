@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import {
   createDrawingBackup,
+  inspectDrawingRestore,
   parseDrawingBackup,
   restoreDrawingBackup,
 } from "../src/features/games/drawing/backup";
@@ -69,7 +70,7 @@ describe("drawing studio", () => {
     expect(restoreDrawingBackup(storage(destination), parsed, false)).toBe(1);
     expect(JSON.parse(destination.get("kidzy:desk:v1:blank")!)).toEqual([old]);
     expect(JSON.parse(destination.get("kidzy:desk:v1:dinosaurs-01")!)).toEqual([newer]);
-    expect(restoreDrawingBackup(storage(destination), parsed, true)).toBe(2);
+    expect(restoreDrawingBackup(storage(destination), parsed, true)).toBe(1);
     expect(JSON.parse(destination.get("kidzy:desk:v1:blank")!)).toEqual([newer]);
     expect(() => parseDrawingBackup(JSON.stringify(backup), ["blank"])).toThrow();
     expect(() =>
@@ -111,6 +112,45 @@ describe("drawing studio", () => {
     expect(JSON.parse(data.get("kidzy:desk:v1:blank")!)).toEqual([old]);
     expect(data.has("kidzy:desk:v1:dinosaurs-01")).toBe(false);
   });
+  it("refuses replacement if a drawing changed after the restore confirmation", () => {
+    const mark: Mark = { tool: "pencil", color: "#112233", size: 12, points: [[2, 3]] };
+    const key = drawingStorageKey("blank");
+    const data = new Map([[key, JSON.stringify([mark])]]);
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => { data.set(key, value); },
+      removeItem: (key: string) => { data.delete(key); },
+    };
+    const backup = createDrawingBackup(storage, ["blank"]);
+    const confirmed = inspectDrawingRestore(storage, backup);
+    const changed = JSON.stringify([{ ...mark, color: "#ff0000" }]);
+    data.set(key, changed);
+    expect(() => restoreDrawingBackup(storage, backup, true, confirmed)).toThrow();
+    expect(data.get(key)).toBe(changed);
+    expect(restoreDrawingBackup(storage, backup, false, confirmed)).toBe(0);
+  });
+
+  it("does not delete untouched originals during a partial restore rollback", () => {
+    const old: Mark = { tool: "pencil", color: "#112233", size: 12, points: [[2, 3]] };
+    const newer: Mark = { ...old, color: "#ff0000" };
+    const ids = ["blank", "dinosaurs-01", "dinosaurs-02"];
+    const data = new Map(ids.map((id) => [drawingStorageKey(id), JSON.stringify([old])]));
+    const removed: string[] = [];
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (key === drawingStorageKey(ids[1])) throw new Error("Quota exceeded");
+        data.set(key, value);
+      },
+      removeItem: (key: string) => { removed.push(key); data.delete(key); },
+    };
+    const backup = createDrawingBackup(storage, ids);
+    for (const id of ids) backup.drawings[id] = [newer];
+    expect(() => restoreDrawingBackup(storage, backup, true)).toThrow();
+    expect(removed).toEqual([drawingStorageKey("blank")]);
+    for (const id of ids) expect(data.get(drawingStorageKey(id))).toBe(JSON.stringify([old]));
+  });
+
   it("preserves custom colors across the spectrum and remembers the hue at neutral tones", () => {
     for (const hex of [
       "#ffffff",
