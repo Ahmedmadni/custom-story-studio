@@ -21,6 +21,7 @@ export interface Mark {
   points: Point[];
   opacity?: number;
   pressures?: number[];
+  curve?: "rounded-v1";
   tolerance?: number;
   fillMode?: "paint" | "erase";
 }
@@ -90,6 +91,8 @@ export function isMark(value: unknown): value is Mark {
         Number.isFinite(mark.opacity) &&
         mark.opacity >= 0.1 &&
         mark.opacity <= 1)) &&
+    (mark.curve === undefined ||
+      (mark.curve === "rounded-v1" && (mark.tool === "marker" || mark.tool === "watercolor"))) &&
     (mark.tolerance === undefined ||
       (mark.tool === "fill" &&
         Number.isInteger(mark.tolerance) &&
@@ -269,16 +272,52 @@ function pressureStroke(points: Point[], pressures: number[], width: number) {
   return path;
 }
 
+// Cut each interior corner by at most three paper pixels. Endpoints and sharp
+// reversals stay intact; interpolated pressure follows the same geometric path.
+// This only affects new, explicitly versioned strokes.
+export function roundedStrokeSamples(points: Point[], pressures?: number[]) {
+  if (points.length < 3) return { points, pressures };
+  const result: Point[] = [points[0]];
+  const force = pressures ? [pressures[0]] : undefined;
+  const append = (a: number, b: number, t: number) => {
+    const from = points[a];
+    const to = points[b];
+    result.push([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]);
+    if (force && pressures) force.push(pressures[a] + (pressures[b] - pressures[a]) * t);
+  };
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const c = points[i + 1];
+    const incoming = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const outgoing = Math.hypot(c[0] - b[0], c[1] - b[1]);
+    const dot = (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]);
+    // Do not shave a tip where the child deliberately reverses direction.
+    if (!incoming || !outgoing || dot < -0.5 * incoming * outgoing) {
+      append(i, i, 0);
+      continue;
+    }
+    const before = Math.min(0.25, 3 / incoming);
+    const after = Math.min(0.25, 3 / outgoing);
+    append(i, i - 1, before);
+    append(i, i + 1, after);
+  }
+  result.push(points[points.length - 1]);
+  if (force && pressures) force.push(pressures[pressures.length - 1]);
+  return { points: result, pressures: force };
+}
+
 export function smoothStroke(ctx: CanvasRenderingContext2D, mark: Mark) {
   if (mark.tool !== "marker" && mark.tool !== "watercolor") return;
-  const points = mark.points;
+  const { points, pressures } =
+    mark.curve === "rounded-v1" ? roundedStrokeSamples(mark.points, mark.pressures) : mark;
   ctx.save();
   ctx.fillStyle = ctx.strokeStyle = mark.color;
   ctx.lineCap = ctx.lineJoin = "round";
   const path = (width: number, alpha: number) => {
     ctx.globalAlpha = (mark.opacity ?? 1) * alpha;
-    if (mark.pressures) {
-      ctx.fill(pressureStroke(points, mark.pressures, width));
+    if (pressures) {
+      ctx.fill(pressureStroke(points, pressures, width));
       return;
     }
     ctx.lineWidth = width;
