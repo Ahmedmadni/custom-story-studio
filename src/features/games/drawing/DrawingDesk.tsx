@@ -48,7 +48,7 @@ import {
   type Point,
   type Tool,
 } from "./paint";
-import { drawingStorageKey } from "./progress";
+import { drawingStorageKey, hasPaintAfterClear, lastSavedDrawingKey } from "./progress";
 
 type DeskTool = Tool | "picker" | "pan";
 
@@ -294,8 +294,16 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       setMessage("");
     } catch {
       setMessage("تعذّر حفظ التغييرات على الجهاز. نزّل لوحتك للاحتفاظ بها.");
+      return;
     }
-  }, [storageKey]);
+    try {
+      if (hasPaintAfterClear(done)) localStorage.setItem(lastSavedDrawingKey, id);
+      else if (localStorage.getItem(lastSavedDrawingKey) === id)
+        localStorage.removeItem(lastSavedDrawingKey);
+    } catch {
+      // A full device may still save the drawing without the resume shortcut.
+    }
+  }, [id, storageKey]);
   function record(mark: Mark) {
     history.current.done.push(mark);
     history.current.undone = [];
