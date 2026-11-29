@@ -12,6 +12,7 @@ const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 320, height: 740 }, acceptDownloads: true });
 const page = await context.newPage();
 page.setDefaultTimeout(20000);
+page.on("pageerror", (error) => console.error("Browser page error:", error.message));
 await context.route("**/*", (route) => {
   const url = new URL(route.request().url());
   return url.origin === new URL(base).origin ? route.continue() : route.abort();
@@ -39,12 +40,21 @@ async function noOverflow() {
 }
 
 async function draw() {
-  await canvas.scrollIntoViewIfNeeded();
-  const box = await canvas.boundingBox();
-  assert.ok(box && box.width > 40 && box.height > 40);
-  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.35);
+  await canvas.evaluate((element) => element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
+  const stroke = await canvas.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    // Find an exposed horizontal strip, excluding the sticky tool rack and any overlay.
+    for (const y of [0.5, 0.6, 0.7, 0.4, 0.8, 0.3]) {
+      const start = { x: box.left + box.width * 0.35, y: box.top + box.height * y };
+      const end = { x: box.left + box.width * 0.65, y: start.y };
+      if ([start, end].every((p) => document.elementFromPoint(p.x, p.y) === element)) return { start, end };
+    }
+    return null;
+  });
+  assert.ok(stroke, "No exposed canvas stroke path; sticky toolbar or overlay obscures the paper");
+  await page.mouse.move(stroke.start.x, stroke.start.y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.45, { steps: 12 });
+  await page.mouse.move(stroke.end.x, stroke.end.y, { steps: 12 });
   await page.mouse.up();
 }
 
@@ -72,6 +82,7 @@ try {
   await page.getByRole("group", { name: "ألواني المحفوظة" }).waitFor();
   await page.screenshot({ path: join(artifacts, "phone-palette.png"), fullPage: false });
   await page.getByRole("button", { name: "إغلاق البالتة" }).click();
+  console.log("Testing pointer drawing and persistence");
   await draw();
   await waitCount(1);
   await undo.click();
@@ -98,6 +109,12 @@ try {
   await download(page.getByRole("button", { name: "PDF للطباعة" }), "drawing.pdf", [37, 80, 68, 70]);
   console.log("Kidzy browser smoke: palette, save/reload, undo/redo, landscape, PNG and PDF passed.");
 } catch (error) {
+  console.error("Drawing diagnostic:", await page.evaluate((key) => ({
+    savedMarks: JSON.parse(localStorage.getItem(key) || "[]").length,
+    status: document.querySelector(".desk-status")?.textContent,
+    warning: document.querySelector(".desk-save-warning")?.textContent,
+    selectedTool: document.querySelector(\x27.pen-rack [aria-pressed="true"]\x27)?.textContent,
+  }), storageKey).catch(() => null));
   await page.screenshot({ path: join(artifacts, "failure.png"), fullPage: true }).catch(() => {});
   throw error;
 } finally {
