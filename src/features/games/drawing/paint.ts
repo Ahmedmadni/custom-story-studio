@@ -27,7 +27,10 @@ export interface Mark {
 }
 
 export function supportsRoundedStroke(tool: Tool | undefined): boolean {
-  return tool === "marker" || tool === "watercolor" || tool === "ink" || tool === "pencil";
+  return (
+    tool === "marker" || tool === "watercolor" || tool === "ink" || tool === "pencil" ||
+    tool === "oil" || tool === "crayon" || tool === "colored-pencil"
+  );
 }
 
 export function usesWholeStroke(mark: Mark): boolean {
@@ -319,27 +322,43 @@ export function roundedStrokeSamples(points: Point[], pressures?: number[]) {
   return { points: result, pressures: force };
 }
 
+// Follow the stroke's local tangent with bounded bristle offsets. The same
+// pressure samples determine track placement and thickness during replay.
+export function bristleTrack(points: Point[], width: number, offset: number, pressures?: number[]): Point[] {
+  return points.map(([x, y], i) => {
+    const a = points[Math.max(0, i - 1)];
+    const b = points[Math.min(points.length - 1, i + 1)];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const length = Math.hypot(dx, dy);
+    if (!length) return [x, y];
+    const shift = width * (0.5 + 0.5 * (pressures?.[i] ?? 1)) * offset;
+    return [x - (dy / length) * shift, y + (dx / length) * shift];
+  });
+}
+
 export function smoothStroke(ctx: CanvasRenderingContext2D, mark: Mark) {
   if (!usesWholeStroke(mark)) return;
   const { points, pressures } =
     mark.curve === "rounded-v1" ? roundedStrokeSamples(mark.points, mark.pressures) : mark;
   ctx.save();
-  ctx.fillStyle = ctx.strokeStyle = mark.color;
+  ctx.fillStyle = ctx.strokeStyle =
+    mark.tool === "crayon" || mark.tool === "colored-pencil" ? crayon(ctx, mark.color) : mark.color;
   ctx.lineCap = ctx.lineJoin = "round";
-  const path = (width: number, alpha: number) => {
+  const path = (width: number, alpha: number, positions = points) => {
     ctx.globalAlpha = (mark.opacity ?? 1) * alpha;
     if (pressures) {
-      ctx.fill(pressureStroke(points, pressures, width));
+      ctx.fill(pressureStroke(positions, pressures, width));
       return;
     }
     ctx.lineWidth = width;
     ctx.beginPath();
-    if (points.length === 1) {
-      ctx.arc(points[0][0], points[0][1], width / 2, 0, Math.PI * 2);
+    if (positions.length === 1) {
+      ctx.arc(positions[0][0], positions[0][1], width / 2, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      ctx.moveTo(...points[0]);
-      for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+      ctx.moveTo(...positions[0]);
+      for (let i = 1; i < positions.length; i++) ctx.lineTo(...positions[i]);
       ctx.stroke();
     }
   };
@@ -348,7 +367,15 @@ export function smoothStroke(ctx: CanvasRenderingContext2D, mark: Mark) {
     path(mark.size, 0.24);
   } else if (mark.tool === "ink") path(Math.max(1, mark.size * 0.42), 1);
   else if (mark.tool === "pencil") path(Math.max(1, mark.size * 0.32), 0.72);
-  else path(mark.size * 1.15, 0.56);
+  else if (mark.tool === "colored-pencil") path(Math.max(1, mark.size * 0.48), 0.78);
+  else if (mark.tool === "crayon") path(mark.size, 1);
+  else if (mark.tool === "oil") {
+    path(mark.size * 1.16, 1);
+    ctx.fillStyle = ctx.strokeStyle = tint(mark.color, 0.28);
+    for (const offset of points.length === 1 ? [0] : [-0.3, 0.05, 0.29]) {
+      path(Math.max(1, mark.size * 0.055), 0.4, bristleTrack(points, mark.size, offset, pressures));
+    }
+  } else path(mark.size * 1.15, 0.56);
   ctx.restore();
 }
 
