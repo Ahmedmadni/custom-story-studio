@@ -1131,3 +1131,37 @@
     max-width: calc(100vw - 20px);
   }
 }
+
+/* Keep color controls compact and reachable, including in short popovers. */
+.color-flyout .palette-tabs {
+  gap: 2px;
+}
+.color-flyout .palette-tabs > button {
+  min-width: 0;
+  padding-inline: 0.25rem;
+  min-height: 44px;
+}
+.color-flyout .palette-numbers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.color-flyout .palette-numbers input {
+  min-height: 30px;
+  accent-color: var(--primary);
+}
+.desk-flyout .flyout-title {
+  position: sticky;
+  top: -0.65rem;
+  z-index: 2;
+  background: var(--card);
+}
+@media (max-height: 600px) {
+  .color-flyout .color-plane {
+    height: clamp(78px, 19dvh, 120px);
+  }
+  .desk-flyout,
+  .desk-kit.desk-flyout {
+    max-height: min(85dvh, var(--radix-popover-content-available-height, 85dvh));
+  }
+}
