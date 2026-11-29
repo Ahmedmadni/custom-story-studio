@@ -1165,3 +1165,26 @@
     max-height: min(85dvh, var(--radix-popover-content-available-height, 85dvh));
   }
 }
+
+.desk-save-state {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+.desk-save-warning {
+  margin-top: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--destructive);
+  border-radius: 0.75rem;
+  color: var(--foreground);
+  background: var(--card);
+  font-size: 0.85rem;
+}
+.desk-save-warning button {
+  min-height: 44px;
+  margin-top: 0.3rem;
+  padding-inline: 0.7rem;
+  border-radius: 0.5rem;
+  color: var(--primary);
+  background: var(--secondary);
+  font-weight: 750;
+}
