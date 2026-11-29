@@ -1035,6 +1035,10 @@
   pointer-events: none;
 }
 @media (max-width: 540px) {
+  /* On narrow phones the wrapped tool rack must not cover the drawing surface. */
+  .desk .rack-shell {
+    position: static;
+  }
   .desk-heading {
     align-items: flex-start;
     flex-direction: column;
