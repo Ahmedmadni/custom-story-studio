@@ -13,6 +13,7 @@ import {
   DEFAULT_TOOL_SETTINGS,
   hslToColor,
   ignoreTouch,
+  isStylusEraser,
   rememberColor,
   savedColors,
   savedToolSettings,
@@ -171,6 +172,14 @@ describe("drawing studio", () => {
     expect(ignoreTouch("touch", true, 1000, 1800, false)).toBe(true);
     expect(ignoreTouch("touch", true, 1000, 1100, true)).toBe(false);
     expect(ignoreTouch("mouse", true, 1000, 1100, false)).toBe(false);
+  });
+  it("recognizes only a pen eraser, including devices reporting the eraser in buttons", () => {
+    expect(isStylusEraser({ pointerType: "pen", button: 5, buttons: 32 })).toBe(true);
+    expect(isStylusEraser({ pointerType: "pen", button: 0, buttons: 32 })).toBe(true);
+    expect(isStylusEraser({ pointerType: "pen", button: 0, buttons: 1 })).toBe(false);
+    expect(isStylusEraser({ pointerType: "pen", button: 2, buttons: 2 })).toBe(false);
+    expect(isStylusEraser({ pointerType: "mouse", button: 5, buttons: 32 })).toBe(false);
+    expect(isStylusEraser({ pointerType: "touch", button: 0, buttons: 32 })).toBe(false);
   });
   it("has a local preview and printable-resolution outline for each gallery sheet", () => {
     expect(sheets.length).toBe(376);

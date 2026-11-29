@@ -28,6 +28,7 @@ import { COLORS } from "../games-data";
 import {
   DEFAULT_TOOL_SETTINGS,
   ignoreTouch,
+  isStylusEraser,
   rememberColor,
   savedColors,
   savedToolSettings,
@@ -323,8 +324,9 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   function beginInput(e: PointerEvent<HTMLCanvasElement>, at: Point) {
     const now = Date.now();
     if (e.pointerType === "pen") lastPenAt.current = now;
-    if (ignoreTouch(e.pointerType, penOnly, lastPenAt.current, now, tool === "pan")) return;
-    if (tool === "pan") {
+    const selected: DeskTool = isStylusEraser(e) ? "eraser" : tool;
+    if (ignoreTouch(e.pointerType, penOnly, lastPenAt.current, now, selected === "pan")) return;
+    if (selected === "pan") {
       const view = viewport.current!;
       panning.current = {
         pointer: e.pointerId,
@@ -336,7 +338,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
     }
-    if (tool === "picker") {
+    if (selected === "picker") {
       const pixels = e.currentTarget.getContext("2d")!.getImageData(at[0], at[1], 1, 1).data;
       if (pixels[3] < 8) {
         setMessage("المس لونًا رسمته على الورقة لالتقاطه.");
@@ -355,27 +357,27 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       return;
     }
     const mark: Mark = {
-      tool,
+      tool: selected,
       color,
-      size,
-      opacity: opacity / 100,
+      size: selected === "eraser" ? toolSettings.eraser.size : size,
+      opacity: selected === "eraser" ? 1 : opacity / 100,
       points: [at],
-      ...(tool === "fill" ? { tolerance: fillTolerance, fillMode } : {}),
+      ...(selected === "fill" ? { tolerance: fillTolerance, fillMode } : {}),
       ...(e.pointerType === "pen" ? { pressures: [e.pressure] } : {}),
     };
     const ctx = e.currentTarget.getContext("2d")!;
-    if (tool === "fill") {
+    if (selected === "fill") {
       if (fillArea(ctx, boundary.current, mark)) record(mark);
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
     active.current = { pointer: e.pointerId, mark };
-    if (tool === "marker" || tool === "watercolor") {
+    if (selected === "marker" || selected === "watercolor") {
       smoothStroke(previewCanvas.current!.getContext("2d")!, mark);
     } else segment(ctx, mark, at, at, mark.pressures?.[0] ?? 1);
   }
   function start(e: PointerEvent<HTMLCanvasElement>) {
-    if (load !== "ready" || e.button !== 0) return;
+    if (load !== "ready" || (e.button !== 0 && !isStylusEraser(e))) return;
     if (e.pointerType !== "touch") {
       if (active.current || panning.current) return;
       if (e.isPrimary) beginInput(e, point(e));

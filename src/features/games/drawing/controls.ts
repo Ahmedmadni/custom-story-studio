@@ -142,3 +142,8 @@ export function ignoreTouch(
 ) {
   return pointerType === "touch" && !handTool && (penOnly || now - lastPenAt < 750);
 }
+
+// Pointer Events report a pen eraser as button 5 or the buttons bit 32.
+export function isStylusEraser(pointer: { pointerType: string; button: number; buttons: number }) {
+  return pointer.pointerType === "pen" && (pointer.button === 5 || (pointer.buttons & 32) !== 0);
+}
