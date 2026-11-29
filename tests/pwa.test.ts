@@ -110,10 +110,10 @@ describe("Kidzy PWA", () => {
     await wait("install");
     expect(requests.find((r) => r.url === `${origin}/games/drawing`)?.credentials).toBe("omit");
     await wait("activate");
-    const drawing = async () => {
+    const drawing = async (path = "/drawing/cat.webp") => {
       let pending: Promise<FakeResponse> = Promise.resolve(response(""));
       listeners.get("fetch")!({
-        request: { method: "GET", mode: "no-cors", url: `${origin}/drawing/cat.webp` },
+        request: { method: "GET", mode: "no-cors", url: origin + path },
         respondWith: (promise: Promise<FakeResponse>) => {
           pending = promise;
         },
@@ -121,8 +121,21 @@ describe("Kidzy PWA", () => {
       return pending;
     };
     expect((await drawing()).body).toBe(`${origin}/drawing/cat.webp`);
+    // Explicit downloads live outside the automatic caches and must survive eviction.
+    const prepared = await caches.open("kidzy-pwa-v2-prepared-drawings");
+    const preparedPaths = ["/drawing/dinosaurs-01.webp", "/drawing/dinosaurs-01-cover.webp"];
+    for (const path of preparedPaths) await prepared.put(path, await fetch(path));
+    for (let i = 0; i < 85; i++) await drawing(`/drawing/transient-${i}.webp`);
+    for (let i = 0; i < 125; i++) await drawing(`/drawing/transient-${i}-cover.webp`);
+    expect(stored.get("kidzy-pwa-v2-drawings")?.size).toBe(80);
+    expect(stored.get("kidzy-pwa-v2-covers")?.size).toBe(120);
+    expect(stored.get("kidzy-pwa-v2-prepared-drawings")?.size).toBe(2);
     online = false;
-    expect((await drawing()).body).toBe(`${origin}/drawing/cat.webp`);
+    const offlineRequests = requests.length;
+    for (const path of preparedPaths) expect((await drawing(path)).body).toBe(origin + path);
+    expect(requests.length).toBe(offlineRequests);
+    expect((await drawing("/drawing/transient-84.webp")).body).toBe(origin + "/drawing/transient-84.webp");
+    await expect(drawing("/drawing/transient-0.webp")).rejects.toThrow("offline");
     const navigate = async (path: string) => {
       let pending: Promise<FakeResponse> = Promise.resolve(response(""));
       listeners.get("fetch")!({
