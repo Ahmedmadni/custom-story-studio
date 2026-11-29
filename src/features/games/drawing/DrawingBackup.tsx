@@ -1,19 +1,22 @@
-import { useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { Download, Upload } from "lucide-react";
 import { sheets } from "./catalog";
 import {
   createDrawingBackup,
+  inspectDrawingRestore,
   parseDrawingBackup,
   restoreDrawingBackup,
   type DrawingBackup as BackupFile,
+  type RestoreSnapshot,
 } from "./backup";
-import { drawingStorageKey } from "./progress";
 
 const ids = ["blank", ...sheets.map((sheet) => sheet.id)];
 const maximumFileSize = 20 * 1024 * 1024;
 
 export function DrawingBackup() {
   const [pending, setPending] = useState<BackupFile | null>(null);
+  const confirmed = useRef<RestoreSnapshot | undefined>(undefined);
+  const selection = useRef(0);
   const [overlap, setOverlap] = useState(0);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -44,6 +47,8 @@ export function DrawingBackup() {
   }
 
   async function chooseFile(event: ChangeEvent<HTMLInputElement>) {
+    const request = ++selection.current;
+    confirmed.current = undefined;
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
     setPending(null);
@@ -52,21 +57,23 @@ export function DrawingBackup() {
     if (!file) return;
     try {
       if (file.size > maximumFileSize) throw new Error("الملف كبير جدًا. الحد الأقصى ٢٠ ميجابايت.");
-      const backup = parseDrawingBackup(await file.text(), ids);
-      const conflicts = Object.keys(backup.drawings).filter(
-        (id) => localStorage.getItem(drawingStorageKey(id)) !== null,
-      ).length;
+      const raw = await file.text();
+      if (request !== selection.current) return;
+      const backup = parseDrawingBackup(raw, ids);
+      const snapshot = inspectDrawingRestore(localStorage, backup);
+      confirmed.current = snapshot;
+      const conflicts = [...snapshot.values()].filter((value) => value !== null).length;
       setOverlap(conflicts);
       setPending(backup);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذّر قراءة الملف.");
+      if (request === selection.current) setError(cause instanceof Error ? cause.message : "تعذّر قراءة الملف.");
     }
   }
 
   function restore(replace: boolean) {
     if (!pending) return;
     try {
-      const count = restoreDrawingBackup(localStorage, pending, replace);
+      const count = restoreDrawingBackup(localStorage, pending, replace, confirmed.current);
       setPending(null);
       setError("");
       setMessage(
