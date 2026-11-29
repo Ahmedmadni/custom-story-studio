@@ -1,0 +1,46 @@
+name: Published drawing studio verification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/drawing-live.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kidzy-live-drawing-smoke
+  cancel-in-progress: false
+
+jobs:
+  published-drawing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Chromium runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/kidzy-browser" --no-save --package-lock=false playwright@1.56.1
+          node "$RUNNER_TEMP/kidzy-browser/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Verify anonymous published drawing studio
+        env:
+          KIDZY_BROWSER_URL: https://kidzy.life
+          KIDZY_BROWSER_ARTIFACTS: ${{ runner.temp }}/kidzy-live-artifacts
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/kidzy-browser/node_modules/playwright
+        run: node scripts/drawing-browser-smoke.mjs
+      - name: Verify published PWA offline
+        env:
+          KIDZY_BROWSER_URL: https://kidzy.life
+          KIDZY_BROWSER_ARTIFACTS: ${{ runner.temp }}/kidzy-live-artifacts
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/kidzy-browser/node_modules/playwright
+        run: node scripts/drawing-offline-browser.mjs
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kidzy-live-drawing-verification
+          path: ${{ runner.temp }}/kidzy-live-artifacts
+          if-no-files-found: warn
+          retention-days: 7
