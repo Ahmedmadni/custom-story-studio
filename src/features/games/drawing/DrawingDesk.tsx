@@ -45,6 +45,8 @@ import {
   segment,
   sealOutlineGaps,
   smoothStroke,
+  supportsRoundedStroke,
+  usesWholeStroke,
   type Mark,
   type Point,
   type Tool,
@@ -222,6 +224,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       color,
       size,
       opacity: opacity / 100,
+      ...(supportsRoundedStroke(tool) ? { curve: "rounded-v1" } : {}),
       points: Array.from(
         { length: 41 },
         (_, i) => [24 + i * 5.3, 38 + 12 * Math.sin((i * Math.PI) / 16)] as Point,
@@ -245,7 +248,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         ctx.fillStyle = "#b6a9d2";
         ctx.fillRect(20, 19, 220, 38);
       }
-      if (tool === "marker" || tool === "watercolor") smoothStroke(ctx, mark);
+      if (usesWholeStroke(mark)) smoothStroke(ctx, mark);
       else mark.points.slice(1).forEach((end, i) => segment(ctx, mark, mark.points[i], end));
     }
   }, [tool, color, size, opacity, fillMode, toolPreview]);
@@ -365,7 +368,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       opacity: selected === "eraser" ? 1 : opacity / 100,
       points: [at],
       ...(selected === "fill" ? { tolerance: fillTolerance, fillMode } : {}),
-      ...(selected === "marker" || selected === "watercolor" ? { curve: "rounded-v1" } : {}),
+      ...(supportsRoundedStroke(selected) ? { curve: "rounded-v1" } : {}),
       ...(e.pointerType === "pen" ? { pressures: [stylusSamplePressure(e.pressure, 0.5)] } : {}),
     };
     const ctx = e.currentTarget.getContext("2d")!;
@@ -375,7 +378,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     }
     e.currentTarget.setPointerCapture(e.pointerId);
     active.current = { pointer: e.pointerId, mark };
-    if (selected === "marker" || selected === "watercolor") {
+    if (usesWholeStroke(mark)) {
       smoothStroke(previewCanvas.current!.getContext("2d")!, mark);
     } else segment(ctx, mark, at, at, mark.pressures?.[0] ?? 1);
   }
@@ -472,13 +475,13 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         drag.mark.pressures.push(current);
         pressure = (previous + current) / 2;
       }
-      if (drag.mark.tool !== "marker" && drag.mark.tool !== "watercolor") {
+      if (!usesWholeStroke(drag.mark)) {
         segment(e.currentTarget.getContext("2d")!, drag.mark, prev, at, pressure);
       }
       changed = true;
     }
     if (!changed) return;
-    if (drag.mark.tool === "marker" || drag.mark.tool === "watercolor") {
+    if (usesWholeStroke(drag.mark)) {
       const preview = previewCanvas.current!.getContext("2d")!;
       preview.clearRect(0, 0, PAPER, PAPER_HEIGHT);
       smoothStroke(preview, drag.mark);
@@ -511,7 +514,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       return;
     }
     move(e);
-    if (drag.mark.tool === "marker" || drag.mark.tool === "watercolor") {
+    if (usesWholeStroke(drag.mark)) {
       const preview = previewCanvas.current!;
       e.currentTarget.getContext("2d")!.drawImage(preview, 0, 0);
       preview.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
