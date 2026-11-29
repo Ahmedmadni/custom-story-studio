@@ -365,6 +365,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       opacity: selected === "eraser" ? 1 : opacity / 100,
       points: [at],
       ...(selected === "fill" ? { tolerance: fillTolerance, fillMode } : {}),
+      ...(selected === "marker" || selected === "watercolor" ? { curve: "rounded-v1" } : {}),
       ...(e.pointerType === "pen" ? { pressures: [stylusSamplePressure(e.pressure, 0.5)] } : {}),
     };
     const ctx = e.currentTarget.getContext("2d")!;
