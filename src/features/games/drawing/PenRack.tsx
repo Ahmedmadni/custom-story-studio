@@ -128,6 +128,18 @@ export function PenRack({
     const container = rack.current;
     const selected = container?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
     if (!container || !selected) return;
+    // The landscape rack is a two-column grid inside a scrollable sidebar.
+    const sidebar = container.parentElement;
+    if (sidebar && getComputedStyle(container).display === "grid") {
+      const frame = sidebar.getBoundingClientRect();
+      const pen = selected.getBoundingClientRect();
+      if (pen.top < frame.top + 4) {
+        sidebar.scrollBy({ top: pen.top - frame.top - 4, behavior: "auto" });
+      } else if (pen.bottom > frame.bottom - 4) {
+        sidebar.scrollBy({ top: pen.bottom - frame.bottom + 4, behavior: "auto" });
+      }
+      return;
+    }
     const frame = container.getBoundingClientRect();
     const pen = selected.getBoundingClientRect();
     const padding = 8;
