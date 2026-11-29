@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { isMark, roundedStrokeSamples, smoothStroke, usesWholeStroke, type Mark, type Point } from "../src/features/games/drawing/paint";
+import { bristleTrack, isMark, roundedStrokeSamples, smoothStroke, usesWholeStroke, type Mark, type Point } from "../src/features/games/drawing/paint";
 
 describe("rounded brush corners", () => {
   const points: Point[] = [[10, 10], [30, 10], [30, 30]];
@@ -62,6 +62,54 @@ describe("rounded brush corners", () => {
     expect(recorded[1].width).toBeCloseTo(6.4);
     expect(recorded[1].alpha).toBeCloseTo(0.36);
     expect(usesWholeStroke({ ...mark, tool: "oil" })).toBe(false);
+  });
+
+  it("preserves wax tools as textured whole strokes only for new marks", () => {
+    for (const tool of ["crayon", "colored-pencil", "oil"] as const) {
+      const legacy: Mark = { tool, color: "#123456", size: 20, points };
+      expect(usesWholeStroke(legacy)).toBe(false);
+      const modern: Mark = { ...legacy, curve: "rounded-v1" };
+      expect(isMark(modern)).toBe(true);
+      expect(usesWholeStroke(modern)).toBe(true);
+    }
+  });
+
+  it("keeps bristle tracks bounded and responsive to pressure", () => {
+    const line: Point[] = [[10, 10], [30, 10], [50, 10]];
+    expect(bristleTrack(line, 20, 0.3, [0, 0.5, 1])).toEqual([
+      [10, 13], [30, 14.5], [50, 16],
+    ]);
+    expect(bristleTrack([[5, 5]], 20, 0.3)).toEqual([[5, 5]]);
+    const reverse: Point[] = [[10, 10], [30, 10], [10, 10]];
+    expect(bristleTrack(reverse, 20, 0.3)[1]).toEqual([30, 10]);
+  });
+
+  it("renders an oil base and three distinct highlight tracks without segment overlap", () => {
+    const layers: { color: string; alpha: number; width: number }[] = [];
+    const ctx = {
+      save: () => {},
+      restore: () => {},
+      beginPath: () => {},
+      moveTo: () => {},
+      lineTo: () => {},
+      stroke() {
+        layers.push({ color: this.strokeStyle as string, alpha: this.globalAlpha, width: this.lineWidth });
+      },
+      lineWidth: 0,
+      globalAlpha: 1,
+      strokeStyle: "",
+    } as unknown as CanvasRenderingContext2D;
+    const mark: Mark = { tool: "oil", color: "#123456", size: 20, points, opacity: 0.5, curve: "rounded-v1" };
+    smoothStroke(ctx, mark);
+    expect(layers).toHaveLength(4);
+    expect(layers[0].color).toBe("#123456");
+    expect(layers[0].alpha).toBe(0.5);
+    expect(layers[0].width).toBeCloseTo(23.2);
+    for (const layer of layers.slice(1)) {
+      expect(layer.color).not.toBe("#123456");
+      expect(layer.alpha).toBeCloseTo(0.2);
+      expect(layer.width).toBeCloseTo(1.1);
+    }
   });
 
   it("keeps legacy stroke paths unchanged and draws new corners in one pass", () => {
