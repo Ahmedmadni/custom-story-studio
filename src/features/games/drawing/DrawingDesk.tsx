@@ -41,7 +41,6 @@ import {
   PAPER_HEIGHT,
   applyMark,
   fillArea,
-  isMark,
   replay,
   segment,
   sealOutlineGaps,
@@ -56,6 +55,7 @@ import { drawingStorageKey, hasPaintAfterClear, lastSavedDrawingKey } from "./pr
 
 import { paperPoint } from "./pointer";
 import { createPreviewFrames } from "./preview-frames";
+import { DrawingStorageConflict, persistDrawing, readDrawingSnapshot } from "./drawing-storage";
 
 type DeskTool = Tool | "picker" | "pan";
 
@@ -96,6 +96,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const art = useRef<HTMLImageElement | null>(null);
   const boundary = useRef<Uint8Array>(new Uint8Array(0));
   const history = useRef<{ done: Mark[]; undone: Mark[] }>({ done: [], undone: [] });
+  const savedSnapshot = useRef<{ key: string; raw: string | null } | null>(null);
   const active = useRef<{ pointer: number; mark: Mark } | null>(null);
   const [previewFrames] = useState(() =>
     createPreviewFrames((draw) => requestAnimationFrame(draw), (frame) => cancelAnimationFrame(frame)),
@@ -260,6 +261,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
 
   useEffect(() => {
     let gone = false;
+    savedSnapshot.current = null;
     const ctx = canvas.current!.getContext("2d", { willReadFrequently: true })!;
     async function init() {
       try {
@@ -277,10 +279,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         boundary.current = sealOutlineGaps(mask, PAPER, PAPER_HEIGHT);
         let done: Mark[] = [];
         try {
-          const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-          if (Array.isArray(saved) && saved.every(isMark)) done = saved;
+          const snapshot = readDrawingSnapshot(localStorage, storageKey);
+          done = snapshot.marks;
+          savedSnapshot.current = { key: snapshot.key, raw: snapshot.raw };
         } catch {
-          setMessage("الحفظ على هذا الجهاز غير متاح حاليًا. يمكنك تنزيل لوحتك.");
+          setMessage("تعذّر قراءة الحفظ السابق. لن يُستبدل؛ يمكنك تنزيل لوحتك الجديدة.");
         }
         history.current = { done, undone: [] };
         replay(ctx, boundary.current, done);
@@ -303,17 +306,26 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     const { done, undone } = history.current;
     setCounts([done.length, undone.length]);
     try {
-      if (done.length) localStorage.setItem(storageKey, JSON.stringify(done));
-      else localStorage.removeItem(storageKey);
+      const snapshot = savedSnapshot.current;
+      if (!snapshot || snapshot.key !== storageKey) {
+        setMessage("الحفظ السابق غير متاح للقراءة. نزّل لوحتك قبل إعادة فتحها.");
+        return;
+      }
+      snapshot.raw = persistDrawing(localStorage, storageKey, snapshot.raw, done);
       setMessage("");
-    } catch {
-      setMessage("تعذّر حفظ التغييرات على الجهاز. نزّل لوحتك للاحتفاظ بها.");
+    } catch (error) {
+      setMessage(
+        error instanceof DrawingStorageConflict
+          ? "تغيّرت النسخة المحفوظة في نافذة أخرى. نزّل رسمك الحالي قبل إعادة فتح اللوحة."
+          : "تعذّر حفظ التغييرات على الجهاز. نزّل لوحتك للاحتفاظ بها.",
+      );
       return;
     }
     try {
-      if (hasPaintAfterClear(done)) localStorage.setItem(lastSavedDrawingKey, id);
-      else if (localStorage.getItem(lastSavedDrawingKey) === id)
-        localStorage.removeItem(lastSavedDrawingKey);
+      const lastSaved = localStorage.getItem(lastSavedDrawingKey);
+      if (hasPaintAfterClear(done)) {
+        if (lastSaved !== id) localStorage.setItem(lastSavedDrawingKey, id);
+      } else if (lastSaved === id) localStorage.removeItem(lastSavedDrawingKey);
     } catch {
       // A full device may still save the drawing without the resume shortcut.
     }
