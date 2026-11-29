@@ -1,4 +1,5 @@
 import { hsvFromColor, colorFromHsv } from "../src/features/games/drawing/color-plane";
+import { composeArtwork } from "../src/features/games/drawing/export-artwork";
 import { describe, expect, it } from "bun:test";
 import { existsSync } from "node:fs";
 import {
@@ -38,6 +39,42 @@ import {
 import { matchesDrawingSearch, matchesDrawingText } from "../src/features/games/drawing/search";
 
 describe("drawing studio", () => {
+  it("exports completed marks on a separate layer when a stroke is still active", () => {
+    const drawn: unknown[] = [];
+    const actions: string[] = [];
+    const ctx = {
+      fillRect: () => {},
+      drawImage: (source: unknown) => drawn.push(source),
+      clearRect: () => actions.push("clear"),
+    } as unknown as CanvasRenderingContext2D;
+    const visible = {} as HTMLCanvasElement;
+    const art = {} as HTMLImageElement;
+    const created: HTMLCanvasElement[] = [];
+    const createCanvas = () => {
+      const canvas = { getContext: () => ctx } as unknown as HTMLCanvasElement;
+      created.push(canvas);
+      return canvas;
+    };
+    const marks: Mark[] = [{ tool: "clear", color: "#ffffff", size: 1, points: [[0, 0]] }];
+    const outline = new Uint8Array(PAPER * PAPER_HEIGHT);
+
+    const snapshot = composeArtwork(visible, outline, marks, true, art, createCanvas);
+    expect(snapshot).toBe(created[0]);
+    expect(created).toHaveLength(2);
+    expect(drawn[0]).toBe(created[1]);
+    expect(drawn[1]).toBe(art);
+    expect(actions).toEqual(["clear", "clear"]);
+    expect(marks).toHaveLength(1);
+    expect(snapshot.width).toBe(PAPER);
+    expect(snapshot.height).toBe(PAPER_HEIGHT);
+
+    drawn.length = 0;
+    created.length = 0;
+    composeArtwork(visible, outline, marks, false, null, createCanvas);
+    expect(created).toHaveLength(1);
+    expect(drawn[0]).toBe(visible);
+  });
+
   it("finds sheets by Arabic title and collection with normalized spelling", () => {
     const princess = sheets.find((item) => item.group === "princesses")!;
     expect(matchesDrawingSearch(princess, "الأميرات")).toBe(true);
