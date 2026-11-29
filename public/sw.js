@@ -4,6 +4,7 @@ const CORE = `${VERSION}-core`;
 const ASSETS = `${VERSION}-assets`;
 const DRAWINGS = `${VERSION}-drawings`;
 const COVERS = `${VERSION}-covers`;
+const PREPARED = `${VERSION}-prepared-drawings`;
 const PUBLIC_SHELL = "/games/drawing";
 
 // Keep only anonymous gallery HTML for offline navigation, including sheet links.
@@ -111,7 +112,18 @@ self.addEventListener("fetch", (event) => {
 
   if (url.pathname.startsWith("/drawing/") && url.pathname.endsWith(".webp")) {
     const cover = url.pathname.endsWith("-cover.webp");
-    event.respondWith(cachePublic(request, cover ? COVERS : DRAWINGS, cover ? 120 : 80));
+    event.respondWith(
+      (async () => {
+        try {
+          const prepared = await caches.open(PREPARED);
+          const stored = await prepared.match(request);
+          if (stored) return stored;
+        } catch {
+          // Explicit downloads are optional; fall back to the ordinary cache.
+        }
+        return cachePublic(request, cover ? COVERS : DRAWINGS, cover ? 120 : 80);
+      })(),
+    );
   } else if (url.pathname.startsWith("/assets/")) {
     event.respondWith(cachePublic(request, ASSETS, 120));
   }
