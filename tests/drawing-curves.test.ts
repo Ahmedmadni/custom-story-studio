@@ -140,6 +140,45 @@ describe("rounded brush corners", () => {
     expect(1 - layers.reduce((remaining, layer) => remaining * (1 - layer.alpha), 1)).toBeCloseTo(0.5);
   });
 
+  it("keeps the Arabic nib angled and sweeps a single opacity layer for new marks", () => {
+    const legacy: Mark = { tool: "calligraphy", color: "#123456", size: 20, points, opacity: 0.5 };
+    expect(isMark(legacy)).toBe(true);
+    expect(usesWholeStroke(legacy)).toBe(false);
+    const modern: Mark = { ...legacy, curve: "rounded-v1" };
+    expect(isMark(modern)).toBe(true);
+    expect(usesWholeStroke(modern)).toBe(true);
+    const transformed: Point[] = [];
+    let angle = 0;
+    let aspect = 1;
+    let strokes = 0;
+    const ctx = {
+      save: () => {},
+      restore: () => {},
+      rotate: (value: number) => { angle = value; },
+      scale: (x: number, y: number) => { expect(x).toBe(1); aspect = y; },
+      beginPath: () => {},
+      moveTo: (x: number, y: number) => transformed.push([x, y]),
+      lineTo: (x: number, y: number) => transformed.push([x, y]),
+      stroke() {
+        strokes++;
+        expect(this.lineWidth).toBe(20);
+        expect(this.globalAlpha).toBe(0.5);
+      },
+      lineWidth: 0,
+      globalAlpha: 1,
+    } as unknown as CanvasRenderingContext2D;
+    smoothStroke(ctx, modern);
+    expect(angle).toBeCloseTo(-Math.PI / 5);
+    expect(aspect).toBeCloseTo(0.24);
+    expect(strokes).toBe(1);
+    const expected = roundedStrokeSamples(points).points;
+    expect(transformed).toHaveLength(expected.length);
+    transformed.forEach(([x, y], index) => {
+      expect(x * Math.cos(angle) - y * aspect * Math.sin(angle)).toBeCloseTo(expected[index][0]);
+      expect(x * Math.sin(angle) + y * aspect * Math.cos(angle)).toBeCloseTo(expected[index][1]);
+    });
+  });
+
   it("keeps legacy stroke paths unchanged and draws new corners in one pass", () => {
     const path: Point[] = [];
     let strokes = 0;
