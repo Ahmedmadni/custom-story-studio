@@ -36,3 +36,17 @@ export function hsvFromColor(hex: string, previousHue = 0): Hsv {
   }
   return { hue, saturation: max === 0 ? 0 : delta / max, value: max };
 }
+
+export function colorPlanePoint(
+  x: number,
+  y: number,
+  box: Pick<DOMRect, "left" | "top" | "width" | "height">,
+): Pick<Hsv, "saturation" | "value"> | null {
+  if (![x, y, box.left, box.top, box.width, box.height].every(Number.isFinite) ||
+      box.width <= 0 || box.height <= 0) return null;
+  const unit = (n: number) => Math.max(0, Math.min(1, n));
+  return {
+    saturation: unit((x - box.left) / box.width),
+    value: 1 - unit((y - box.top) / box.height),
+  };
+}
