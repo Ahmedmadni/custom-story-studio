@@ -51,6 +51,8 @@ import {
 } from "./paint";
 import { drawingStorageKey, hasPaintAfterClear, lastSavedDrawingKey } from "./progress";
 
+import { paperPoint } from "./pointer";
+
 type DeskTool = Tool | "picker" | "pan";
 
 const widths = [
@@ -321,18 +323,6 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       });
     }
   }
-  function point(
-    e: PointerEvent<HTMLCanvasElement>,
-    sample: { clientX: number; clientY: number } = e,
-  ): Point {
-    const box = e.currentTarget.getBoundingClientRect();
-    const scale = (distance: number, length: number, max: number) =>
-      Math.max(0, Math.min(max - 1, Math.round((distance * max) / length)));
-    return [
-      scale(sample.clientX - box.left, box.width, PAPER),
-      scale(sample.clientY - box.top, box.height, PAPER_HEIGHT),
-    ];
-  }
   function beginInput(e: PointerEvent<HTMLCanvasElement>, at: Point) {
     const now = Date.now();
     if (e.pointerType === "pen") lastPenAt.current = now;
@@ -390,16 +380,18 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   }
   function start(e: PointerEvent<HTMLCanvasElement>) {
     if (load !== "ready" || (e.button !== 0 && !isStylusEraser(e))) return;
+    const at = paperPoint(e, e.currentTarget.getBoundingClientRect());
+    if (!at) return;
     if (e.pointerType !== "touch") {
       if (active.current || panning.current) return;
-      if (e.isPrimary) beginInput(e, point(e));
+      if (e.isPrimary) beginInput(e, at);
       return;
     }
     if (active.current && !touches.current.has(active.current.pointer)) return;
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     e.currentTarget.setPointerCapture(e.pointerId);
     if (touches.current.size === 1) {
-      pendingTouch.current = { pointer: e.pointerId, at: point(e) };
+      pendingTouch.current = { pointer: e.pointerId, at };
     } else if (touches.current.size === 2) {
       if (active.current) {
         replay(e.currentTarget.getContext("2d")!, boundary.current, history.current.done);
@@ -463,9 +455,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     // Include the dispatched event so the final position is never skipped.
     const coalesced = e.type === "pointermove" ? e.nativeEvent.getCoalescedEvents?.() : undefined;
     const samples = coalesced?.length ? [...coalesced, e.nativeEvent] : [e.nativeEvent];
+    const box = e.currentTarget.getBoundingClientRect();
     let changed = false;
     for (const sample of samples) {
-      const at = point(e, sample);
+      const at = paperPoint(sample, box);
+      if (!at) continue;
       const prev = drag.mark.points[drag.mark.points.length - 1];
       if (prev[0] === at[0] && prev[1] === at[1]) continue;
       if (drag.mark.points.length >= 20000) break;
