@@ -893,7 +893,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         <div
           ref={paper}
           className="desk-paper"
-          style={{ width: `min(${zoom * 100}%, ${zoom * 60}vh)`, maxWidth: "none" }}
+          style={{ width: `min(${zoom * 100}%, calc(${zoom} * var(--desk-paper-fit, 60dvh)))`, maxWidth: "none" }}
         >
           <canvas
             ref={canvas}
