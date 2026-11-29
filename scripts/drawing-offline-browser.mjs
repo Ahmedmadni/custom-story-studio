@@ -67,6 +67,16 @@ try {
   await page.locator(".desk-loading").waitFor({ state: "hidden" });
   await page.waitForFunction(() => !document.querySelector('[aria-label="تراجع"]')?.disabled);
   await page.screenshot({ path: join(artifacts, "production-offline-drawing.png"), fullPage: true });
+  const savedHistory = await page.evaluate(() => localStorage.getItem("kidzy:desk:v1:sunny-otter"));
+  await page.goto(base + gallery + "?mine=true", { waitUntil: "domcontentloaded" });
+  const savedCard = page.locator('.studio-card[href*="sheet=sunny-otter"]');
+  await savedCard.scrollIntoViewIfNeeded();
+  const preview = savedCard.locator("img[data-saved-artwork-preview]");
+  await preview.waitFor({ state: "visible" });
+  assert.ok((await preview.getAttribute("src")).startsWith("data:image/png;"));
+  assert.equal(await page.evaluate(() => localStorage.getItem("kidzy:desk:v1:sunny-otter")), savedHistory);
+  await page.screenshot({ path: join(artifacts, "offline-personal-gallery-preview.png"), fullPage: true });
+  console.log("Offline personal gallery reconstructs colored artwork from the prepared outline and saved history.");
   console.log("Production PWA smoke: install/control, prepared collection, offline gallery, drawing, save and reload passed.");
 } catch (error) {
   await page.screenshot({ path: join(artifacts, "production-offline-failure.png"), fullPage: true }).catch(() => {});
