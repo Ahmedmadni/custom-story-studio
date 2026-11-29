@@ -26,7 +26,7 @@ export interface Mark {
   fillMode?: "paint" | "erase";
 }
 
-export function supportsRoundedStroke(tool: Tool): boolean {
+export function supportsRoundedStroke(tool: Tool | undefined): boolean {
   return tool === "marker" || tool === "watercolor" || tool === "ink" || tool === "pencil";
 }
 
