@@ -168,7 +168,7 @@ try {
   await download(page.getByRole("button", { name: "PDF للطباعة" }), "drawing.pdf", [37, 80, 68, 70]);
   await page.goto(base + "/games/drawing?mine=true", { waitUntil: "domcontentloaded" });
   const savedPreview = page.locator('.studio-free-card img[data-saved-artwork-preview]');
-  await savedPreview.scrollIntoViewIfNeeded();
+  await page.locator(".studio-free-card").scrollIntoViewIfNeeded();
   await savedPreview.waitFor({ state: "visible" });
   assert.ok((await savedPreview.getAttribute("src")).startsWith("data:image/png;"));
   assert.equal(await count(), 1, "Gallery thumbnail must not change saved history");
