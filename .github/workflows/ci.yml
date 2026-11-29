@@ -59,7 +59,9 @@ jobs:
       - name: Install app dependencies
         run: bun install --frozen-lockfile
       - name: Check browser smoke script syntax
-        run: node --check scripts/drawing-browser-smoke.mjs
+        run: |
+          node --check scripts/drawing-browser-smoke.mjs
+          node --check scripts/drawing-offline-browser.mjs
       - name: Install pinned browser test runner
         run: |
           npm install --prefix "$RUNNER_TEMP/kidzy-browser" --no-save --package-lock=false playwright@1.56.1
@@ -82,6 +84,25 @@ jobs:
           done
           curl --fail --silent --max-time 30 http://127.0.0.1:4173/games/drawing?sheet=blank >/dev/null
           node scripts/drawing-browser-smoke.mjs
+      - name: Build production app for offline smoke
+        run: bun run build
+      - name: Run production PWA offline smoke
+        shell: bash
+        env:
+          KIDZY_BROWSER_ARTIFACTS: ${{ runner.temp }}/kidzy-browser-artifacts
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/kidzy-browser/node_modules/playwright
+        run: |
+          bun run preview --host 127.0.0.1 --port 4174 --strictPort > "$KIDZY_BROWSER_ARTIFACTS/preview.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --max-time 5 http://127.0.0.1:4174/games/drawing >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent --max-time 30 http://127.0.0.1:4174/games/drawing >/dev/null
+          KIDZY_BROWSER_URL=http://127.0.0.1:4174 node scripts/drawing-offline-browser.mjs
       - name: Upload drawing verification artifacts
         if: always()
         uses: actions/upload-artifact@v4
