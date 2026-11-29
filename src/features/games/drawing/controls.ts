@@ -149,3 +149,10 @@ export function ignoreTouch(
 export function isStylusEraser(pointer: { pointerType: string; button: number; buttons: number }) {
   return pointer.pointerType === "pen" && (pointer.button === 5 || (pointer.buttons & 32) !== 0);
 }
+
+// A pen reports zero pressure once it leaves contact, even if the release event
+// includes a final position. Keep the last contact pressure for that segment.
+export function stylusSamplePressure(pressure: number, previous: number, released = false) {
+  if (!Number.isFinite(pressure) || (released && pressure === 0)) return previous;
+  return Math.max(0, Math.min(1, pressure));
+}

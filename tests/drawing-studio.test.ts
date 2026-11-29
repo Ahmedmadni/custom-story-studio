@@ -18,6 +18,7 @@ import {
   rememberColor,
   savedColors,
   savedToolSettings,
+  stylusSamplePressure,
 } from "../src/features/games/drawing/controls";
 import {
   fillArea,
@@ -188,6 +189,15 @@ describe("drawing studio", () => {
     expect(ignoreTouch("touch", true, 1000, 1800, false)).toBe(true);
     expect(ignoreTouch("touch", true, 1000, 1100, true)).toBe(false);
     expect(ignoreTouch("mouse", true, 1000, 1100, false)).toBe(false);
+  });
+  it("keeps the last contact pressure at pen release without suppressing light contact", () => {
+    expect(stylusSamplePressure(0, 0.8, true)).toBe(0.8);
+    expect(stylusSamplePressure(0, 0.8)).toBe(0);
+    expect(stylusSamplePressure(0.2, 0.8, true)).toBe(0.2);
+    expect(stylusSamplePressure(0.6, 0.8)).toBe(0.6);
+    expect(stylusSamplePressure(Number.NaN, 0.8)).toBe(0.8);
+    expect(stylusSamplePressure(1.2, 0.8)).toBe(1);
+    expect(stylusSamplePressure(-0.2, 0.8)).toBe(0);
   });
   it("recognizes only a pen eraser, including devices reporting the eraser in buttons", () => {
     expect(isStylusEraser({ pointerType: "pen", button: 5, buttons: 32 })).toBe(true);
