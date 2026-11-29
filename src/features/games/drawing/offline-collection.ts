@@ -42,3 +42,23 @@ export async function prepareDrawingCollection(
   }
   return { ready, total: unique.length };
 }
+
+export async function inspectPreparedCollection(cache: Pick<Cache, "match">, ids: readonly string[]) {
+  let ready = 0;
+  let storedFiles = 0;
+  for (const id of new Set(ids)) {
+    const files = await Promise.all(drawingFiles(id).map((url) => cache.match(url)));
+    const count = files.filter(Boolean).length;
+    storedFiles += count;
+    if (count === files.length) ready++;
+  }
+  return { ready, storedFiles, total: new Set(ids).size };
+}
+
+export async function removePreparedCollection(cache: Pick<Cache, "delete">, ids: readonly string[]) {
+  // Only explicit downloads for these sheets; never touch local drawing history
+  // or the shared application and temporary resource caches.
+  for (const id of new Set(ids)) {
+    for (const url of drawingFiles(id)) await cache.delete(url);
+  }
+}
