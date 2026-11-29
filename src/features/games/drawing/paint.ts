@@ -26,6 +26,18 @@ export interface Mark {
   fillMode?: "paint" | "erase";
 }
 
+export function supportsRoundedStroke(tool: Tool | undefined): boolean {
+  return tool === "marker" || tool === "watercolor" || tool === "ink" || tool === "pencil";
+}
+
+export function usesWholeStroke(mark: Mark): boolean {
+  return (
+    mark.tool === "marker" ||
+    mark.tool === "watercolor" ||
+    (mark.curve === "rounded-v1" && supportsRoundedStroke(mark.tool))
+  );
+}
+
 const TOOLS: Tool[] = [
   "pencil",
   "colored-pencil",
@@ -92,7 +104,7 @@ export function isMark(value: unknown): value is Mark {
         mark.opacity >= 0.1 &&
         mark.opacity <= 1)) &&
     (mark.curve === undefined ||
-      (mark.curve === "rounded-v1" && (mark.tool === "marker" || mark.tool === "watercolor"))) &&
+      (mark.curve === "rounded-v1" && supportsRoundedStroke(mark.tool))) &&
     (mark.tolerance === undefined ||
       (mark.tool === "fill" &&
         Number.isInteger(mark.tolerance) &&
@@ -308,7 +320,7 @@ export function roundedStrokeSamples(points: Point[], pressures?: number[]) {
 }
 
 export function smoothStroke(ctx: CanvasRenderingContext2D, mark: Mark) {
-  if (mark.tool !== "marker" && mark.tool !== "watercolor") return;
+  if (!usesWholeStroke(mark)) return;
   const { points, pressures } =
     mark.curve === "rounded-v1" ? roundedStrokeSamples(mark.points, mark.pressures) : mark;
   ctx.save();
@@ -334,7 +346,9 @@ export function smoothStroke(ctx: CanvasRenderingContext2D, mark: Mark) {
   if (mark.tool === "watercolor") {
     path(mark.size * 1.45, 0.13);
     path(mark.size, 0.24);
-  } else path(mark.size * 1.15, 0.56);
+  } else if (mark.tool === "ink") path(Math.max(1, mark.size * 0.42), 1);
+  else if (mark.tool === "pencil") path(Math.max(1, mark.size * 0.32), 0.72);
+  else path(mark.size * 1.15, 0.56);
   ctx.restore();
 }
 
@@ -385,7 +399,7 @@ export function replay(ctx: CanvasRenderingContext2D, outline: Uint8Array, marks
   for (const mark of marks) {
     if (mark.tool === "clear") ctx.clearRect(0, 0, PAPER, PAPER_HEIGHT);
     else if (mark.tool === "fill") fillArea(ctx, outline, mark);
-    else if (mark.tool === "marker" || mark.tool === "watercolor") smoothStroke(ctx, mark);
+    else if (usesWholeStroke(mark)) smoothStroke(ctx, mark);
     else
       mark.points.forEach((p, i) =>
         segment(
