@@ -56,18 +56,27 @@ async function trim(cache, limit) {
 }
 
 async function cachePublic(request, name, limit) {
-  const cache = await caches.open(name);
-  const stored = await cache.match(request);
-  if (stored) return stored;
+  let cache;
+  try {
+    cache = await caches.open(name);
+    const stored = await cache.match(request);
+    if (stored) return stored;
+  } catch {
+    // Cache storage may be unavailable or evicted. Network drawing must still work.
+  }
   const response = await fetch(request);
   const contentType = response.headers.get("content-type") || "";
   const safeType =
     name === DRAWINGS || name === COVERS
       ? contentType.startsWith("image/")
       : Boolean(contentType && !contentType.includes("text/html"));
-  if (response.ok && response.type === "basic" && safeType) {
-    await cache.put(request, response.clone());
-    await trim(cache, limit);
+  if (cache && response.ok && response.type === "basic" && safeType) {
+    try {
+      await cache.put(request, response.clone());
+      await trim(cache, limit);
+    } catch {
+      // A failed cache write must not discard the successful network response.
+    }
   }
   return response;
 }

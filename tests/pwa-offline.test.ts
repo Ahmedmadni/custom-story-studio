@@ -39,6 +39,58 @@ function worker(online: boolean) {
 }
 
 describe("Kidzy PWA offline drawing", () => {
+  it("serves network drawing resources even when cache storage fails", async () => {
+    for (const failure of ["open", "match", "put", "trim"]) {
+      const handlers = new Map<string, (event: unknown) => void>();
+      const response = {
+        ok: true,
+        type: "basic",
+        headers: { get: () => "image/webp" },
+        clone() { return this; },
+      };
+      let fetches = 0;
+      const cache = {
+        match: async () => {
+          if (failure === "match") throw new Error("cache read failed");
+          return undefined;
+        },
+        put: async () => {
+          if (failure === "put") throw new Error("quota exceeded");
+        },
+        keys: async () => {
+          if (failure === "trim") throw new Error("cache cleanup failed");
+          return [];
+        },
+      };
+      new Function("self", "caches", "fetch", "Response", workerSource)(
+        {
+          location: { origin: "https://kidzy.life" },
+          addEventListener: (name: string, handler: (event: unknown) => void) =>
+            handlers.set(name, handler),
+        },
+        {
+          open: async () => {
+            if (failure === "open") throw new Error("cache unavailable");
+            return cache;
+          },
+        },
+        async () => { fetches++; return response; },
+        {},
+      );
+      let pending: Promise<unknown> | undefined;
+      handlers.get("fetch")!({
+        request: {
+          method: "GET",
+          mode: "no-cors",
+          url: "https://kidzy.life/drawing/cat.webp",
+        },
+        respondWith: (value: Promise<unknown>) => { pending = value; },
+      });
+      expect(await pending).toBe(response);
+      expect(fetches).toBe(1);
+    }
+  });
+
   it("keeps a full drawing when gallery cover thumbnails exceed their cache limit", async () => {
     const handlers = new Map<string, (event: unknown) => void>();
     const stores = new Map<string, Map<string, unknown>>();
