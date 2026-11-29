@@ -6,6 +6,7 @@ import { Footer } from "@/components/Footer";
 import { collections, sheets, type Sheet } from "@/features/games/drawing/catalog";
 import { DrawingDesk } from "@/features/games/drawing/DrawingDesk";
 import { DrawingBackup } from "@/features/games/drawing/DrawingBackup";
+import { OfflineCollection } from "@/features/games/drawing/OfflineCollection";
 import { PwaInstallButton } from "@/features/games/drawing/PwaInstallButton";
 import {
   drawingStorageKey,
@@ -204,6 +205,9 @@ function Studio() {
               )}
             </div>
             {mine && <p className="studio-progress-note">رسوماتك محفوظة على هذا الجهاز.</p>}
+            {group && (
+              <OfflineCollection key={group} ids={sheets.filter((s) => s.group === group).map((s) => s.id)} />
+            )}
             <DrawingBackup />
             {checkedSaved && visible.length === 0 && !freeDrawing && (
               <div className="studio-empty">
