@@ -312,13 +312,16 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       });
     }
   }
-  function point(e: PointerEvent<HTMLCanvasElement>): Point {
+  function point(
+    e: PointerEvent<HTMLCanvasElement>,
+    sample: { clientX: number; clientY: number } = e,
+  ): Point {
     const box = e.currentTarget.getBoundingClientRect();
     const scale = (distance: number, length: number, max: number) =>
       Math.max(0, Math.min(max - 1, Math.round((distance * max) / length)));
     return [
-      scale(e.clientX - box.left, box.width, PAPER),
-      scale(e.clientY - box.top, box.height, PAPER_HEIGHT),
+      scale(sample.clientX - box.left, box.width, PAPER),
+      scale(sample.clientY - box.top, box.height, PAPER_HEIGHT),
     ];
   }
   function beginInput(e: PointerEvent<HTMLCanvasElement>, at: Point) {
@@ -447,20 +450,32 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     }
     const drag = active.current;
     if (!drag || drag.pointer !== e.pointerId) return;
-    const at = point(e);
-    const prev = drag.mark.points[drag.mark.points.length - 1];
-    if (prev[0] === at[0] && prev[1] === at[1]) return;
-    if (drag.mark.points.length >= 20000) return;
-    drag.mark.points.push(at);
-    if (drag.mark.pressures) drag.mark.pressures.push(e.pressure);
-    const pressure = drag.mark.pressures
-      ? (drag.mark.pressures[drag.mark.pressures.length - 2] + e.pressure) / 2
-      : 1;
+    // Fast stylus moves may contain several positions in one pointermove.
+    // Include the dispatched event so the final position is never skipped.
+    const coalesced = e.type === "pointermove" ? e.nativeEvent.getCoalescedEvents?.() : undefined;
+    const samples = coalesced?.length ? [...coalesced, e.nativeEvent] : [e.nativeEvent];
+    let changed = false;
+    for (const sample of samples) {
+      const at = point(e, sample);
+      const prev = drag.mark.points[drag.mark.points.length - 1];
+      if (prev[0] === at[0] && prev[1] === at[1]) continue;
+      if (drag.mark.points.length >= 20000) break;
+      drag.mark.points.push(at);
+      if (drag.mark.pressures) drag.mark.pressures.push(sample.pressure);
+      const pressure = drag.mark.pressures
+        ? (drag.mark.pressures[drag.mark.pressures.length - 2] + sample.pressure) / 2
+        : 1;
+      if (drag.mark.tool !== "marker" && drag.mark.tool !== "watercolor") {
+        segment(e.currentTarget.getContext("2d")!, drag.mark, prev, at, pressure);
+      }
+      changed = true;
+    }
+    if (!changed) return;
     if (drag.mark.tool === "marker" || drag.mark.tool === "watercolor") {
       const preview = previewCanvas.current!.getContext("2d")!;
       preview.clearRect(0, 0, PAPER, PAPER_HEIGHT);
       smoothStroke(preview, drag.mark);
-    } else segment(e.currentTarget.getContext("2d")!, drag.mark, prev, at, pressure);
+    }
   }
   function finish(e: PointerEvent<HTMLCanvasElement>) {
     if (e.pointerType === "pen") lastPenAt.current = Date.now();
