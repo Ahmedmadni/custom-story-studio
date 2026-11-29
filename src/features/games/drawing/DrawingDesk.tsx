@@ -54,6 +54,7 @@ import {
 import { drawingStorageKey, hasPaintAfterClear, lastSavedDrawingKey } from "./progress";
 
 import { paperPoint } from "./pointer";
+import { createPreviewFrames } from "./preview-frames";
 
 type DeskTool = Tool | "picker" | "pan";
 
@@ -95,6 +96,9 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const boundary = useRef<Uint8Array>(new Uint8Array(0));
   const history = useRef<{ done: Mark[]; undone: Mark[] }>({ done: [], undone: [] });
   const active = useRef<{ pointer: number; mark: Mark } | null>(null);
+  const [previewFrames] = useState(() =>
+    createPreviewFrames((draw) => requestAnimationFrame(draw), (frame) => cancelAnimationFrame(frame)),
+  );
   const panning = useRef<{
     pointer: number;
     x: number;
@@ -288,8 +292,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     void init();
     return () => {
       gone = true;
+      previewFrames.cancel();
+      active.current = null;
+      previewCanvas.current?.getContext("2d")?.clearRect(0, 0, PAPER, PAPER_HEIGHT);
     };
-  }, [id, storageKey, attempt]);
+  }, [id, storageKey, attempt, previewFrames]);
 
   const save = useCallback(() => {
     const { done, undone } = history.current;
@@ -398,6 +405,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       pendingTouch.current = { pointer: e.pointerId, at };
     } else if (touches.current.size === 2) {
       if (active.current) {
+        previewFrames.cancel();
         replay(e.currentTarget.getContext("2d")!, boundary.current, history.current.done);
         previewCanvas.current!.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
         active.current = null;
@@ -482,9 +490,13 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     }
     if (!changed) return;
     if (usesWholeStroke(drag.mark)) {
-      const preview = previewCanvas.current!.getContext("2d")!;
-      preview.clearRect(0, 0, PAPER, PAPER_HEIGHT);
-      smoothStroke(preview, drag.mark);
+      previewFrames.schedule(() => {
+        if (active.current !== drag) return;
+        const preview = previewCanvas.current?.getContext("2d");
+        if (!preview) return;
+        preview.clearRect(0, 0, PAPER, PAPER_HEIGHT);
+        smoothStroke(preview, drag.mark);
+      });
     }
   }
   function finish(e: PointerEvent<HTMLCanvasElement>) {
@@ -508,6 +520,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     const drag = active.current;
     if (!drag || drag.pointer !== e.pointerId) return;
     if (e.type !== "pointerup") {
+      previewFrames.cancel();
       active.current = null;
       previewCanvas.current!.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
       replay(e.currentTarget.getContext("2d")!, boundary.current, history.current.done);
@@ -515,6 +528,8 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     }
     move(e);
     if (usesWholeStroke(drag.mark)) {
+      // Commit the latest samples even when pointer-up precedes the next frame.
+      previewFrames.flush();
       const preview = previewCanvas.current!;
       e.currentTarget.getContext("2d")!.drawImage(preview, 0, 0);
       preview.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
