@@ -122,6 +122,17 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const [load, setLoad] = useState<"loading" | "ready" | "error">("loading");
   const [attempt, setAttempt] = useState(0);
   const [message, setMessage] = useState("");
+  const [saveWarning, setSaveWarning] = useState("");
+  const [unsaved, setUnsaved] = useState(false);
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
   const [zoom, setZoom] = useState(1);
 
   useLayoutEffect(() => {
@@ -263,6 +274,8 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   useEffect(() => {
     let gone = false;
     savedSnapshot.current = null;
+    setSaveWarning("");
+    setUnsaved(false);
     const ctx = canvas.current!.getContext("2d", { willReadFrequently: true })!;
     async function init() {
       try {
@@ -284,7 +297,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
           done = snapshot.marks;
           savedSnapshot.current = { key: snapshot.key, raw: snapshot.raw };
         } catch {
-          setMessage("تعذّر قراءة الحفظ السابق. لن يُستبدل؛ يمكنك تنزيل لوحتك الجديدة.");
+          setSaveWarning("تعذّر قراءة الحفظ السابق. لن يُستبدل؛ يمكنك تنزيل لوحتك الجديدة.");
         }
         history.current = { done, undone: [] };
         replay(ctx, boundary.current, done);
@@ -309,13 +322,17 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     try {
       const snapshot = savedSnapshot.current;
       if (!snapshot || snapshot.key !== storageKey) {
-        setMessage("الحفظ السابق غير متاح للقراءة. نزّل لوحتك قبل إعادة فتحها.");
+        setSaveWarning("الحفظ السابق غير متاح للقراءة. نزّل لوحتك قبل إعادة فتحها.");
+        setUnsaved(true);
         return;
       }
       snapshot.raw = persistDrawing(localStorage, storageKey, snapshot.raw, done);
+      setSaveWarning("");
+      setUnsaved(false);
       setMessage("");
     } catch (error) {
-      setMessage(
+      setUnsaved(true);
+      setSaveWarning(
         error instanceof DrawingStorageConflict
           ? "تغيّرت النسخة المحفوظة في نافذة أخرى. نزّل رسمك الحالي قبل إعادة فتح اللوحة."
           : "تعذّر حفظ التغييرات على الجهاز. نزّل لوحتك للاحتفاظ بها.",
@@ -949,9 +966,19 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
             </button>
           )}
         </div>
-        <p className="desk-status" role="status">
-          {message || (load === "ready" && counts[0] > 0 ? "حُفظت رسمتك على هذا الجهاز" : "")}
-        </p>
+        <div className="desk-save-state">
+          {saveWarning && (
+            <div className="desk-save-warning" role="alert">
+              <p>{saveWarning}</p>
+              {unsaved && savedSnapshot.current && (
+                <button type="button" onClick={save}>إعادة محاولة الحفظ</button>
+              )}
+            </div>
+          )}
+          <p className="desk-status" role="status">
+            {message || (!saveWarning && load === "ready" && counts[0] > 0 ? "حُفظت رسمتك على هذا الجهاز" : "")}
+          </p>
+        </div>
       </div>
     </section>
   );
