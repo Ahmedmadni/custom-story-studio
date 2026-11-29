@@ -39,7 +39,7 @@ async function noOverflow() {
   assert.ok(sizes.scrollWidth <= sizes.width + 2, JSON.stringify(sizes));
 }
 
-async function draw() {
+async function strokePath() {
   await canvas.evaluate((element) => element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
   const stroke = await canvas.evaluate((element) => {
     const box = element.getBoundingClientRect();
@@ -55,10 +55,64 @@ async function draw() {
     }) };
   });
   assert.ok(stroke && !stroke.blocked, "No exposed canvas stroke path: " + JSON.stringify(stroke));
+  return stroke;
+}
+
+async function draw() {
+  const stroke = await strokePath();
   await page.mouse.move(stroke.start.x, stroke.start.y);
   await page.mouse.down();
   await page.mouse.move(stroke.end.x, stroke.end.y, { steps: 12 });
   await page.mouse.up();
+}
+
+async function verifyTouchAndPen() {
+  const cdp = await context.newCDPSession(page);
+  try {
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    const stroke = await strokePath();
+    const touchPoint = (fraction) => ({
+      x: stroke.start.x + fraction * (stroke.end.x - stroke.start.x),
+      y: stroke.start.y,
+      id: 1,
+    });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [touchPoint(0)] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [touchPoint(0.5)] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await waitCount(2);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [touchPoint(0)] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [touchPoint(0.5)] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+    assert.equal(await count(), 2, "Interrupted touch must not save a mark");
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    const pen = await strokePath();
+    await cdp.send("Input.dispatchMouseEvent", {
+      type: "mousePressed", x: pen.start.x, y: pen.start.y,
+      pointerType: "pen", button: "left", buttons: 1, clickCount: 1, force: 0.25,
+    });
+    await cdp.send("Input.dispatchMouseEvent", {
+      type: "mouseMoved", x: pen.end.x, y: pen.end.y,
+      pointerType: "pen", button: "left", buttons: 1, force: 0.8,
+    });
+    await cdp.send("Input.dispatchMouseEvent", {
+      type: "mouseReleased", x: pen.end.x, y: pen.end.y,
+      pointerType: "pen", button: "left", buttons: 0, clickCount: 1, force: 0,
+    });
+    await waitCount(3);
+    const mark = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)).at(-1), storageKey);
+    assert.ok(Array.isArray(mark.pressures), "Stylus mark must retain pressure samples");
+    assert.equal(mark.pressures.length, mark.points.length);
+    assert.ok(Math.min(...mark.pressures) < 0.4 && Math.max(...mark.pressures) > 0.6,
+      "Stylus pressure must vary with the simulated force");
+    await undo.click();
+    await waitCount(2);
+    await undo.click();
+    await waitCount(1);
+    console.log("Chromium emulated touch, canceled touch, and variable stylus pressure passed.");
+  } finally {
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => {});
+    await cdp.detach();
+  }
 }
 
 async function download(button, filename, magic) {
@@ -108,6 +162,7 @@ try {
   await page.getByRole("button", { name: "إعدادات الأداة", exact: true }).click();
   await page.getByRole("slider", { name: "سُمك القلم أو الفرشاة" }).waitFor();
   await page.getByRole("button", { name: "إغلاق الإعدادات" }).click();
+  await verifyTouchAndPen();
   await page.screenshot({ path: join(artifacts, "tablet-landscape.png"), fullPage: true });
   await download(page.getByRole("button", { name: "صورة PNG" }), "drawing.png", [137, 80, 78, 71]);
   await download(page.getByRole("button", { name: "PDF للطباعة" }), "drawing.pdf", [37, 80, 68, 70]);
