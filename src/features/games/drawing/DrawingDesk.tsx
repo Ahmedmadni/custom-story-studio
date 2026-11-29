@@ -52,6 +52,7 @@ import {
   type Tool,
 } from "./paint";
 import { drawingStorageKey, hasPaintAfterClear, lastSavedDrawingKey } from "./progress";
+import { composeArtwork } from "./export-artwork";
 
 import { paperPoint } from "./pointer";
 import { createPreviewFrames } from "./preview-frames";
@@ -598,16 +599,13 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [load, step]);
   function composed() {
-    const output = document.createElement("canvas");
-    output.width = PAPER;
-    output.height = PAPER_HEIGHT;
-    const ctx = output.getContext("2d")!;
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, PAPER, PAPER_HEIGHT);
-    ctx.drawImage(canvas.current!, 0, 0);
-    ctx.globalCompositeOperation = "multiply";
-    if (art.current) ctx.drawImage(art.current, 0, 0, PAPER, PAPER_HEIGHT);
-    return output;
+    return composeArtwork(
+      canvas.current!,
+      boundary.current,
+      history.current.done,
+      active.current !== null,
+      art.current,
+    );
   }
   function download() {
     const output = composed();
@@ -626,9 +624,10 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   }
   async function downloadPdf() {
     try {
+      const snapshot = composed();
       const { jsPDF } = await import("jspdf");
       const document = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-      document.addImage(composed().toDataURL("image/png"), "PNG", 0, 8, 210, 280);
+      document.addImage(snapshot.toDataURL("image/png"), "PNG", 0, 8, 210, 280);
       document.save("كيدزي - " + title + ".pdf");
     } catch {
       setMessage("تعذّر إنشاء ملف PDF. يمكنك تنزيل اللوحة كصورة.");
