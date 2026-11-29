@@ -21,6 +21,7 @@ import {
   stylusSamplePressure,
 } from "../src/features/games/drawing/controls";
 import {
+  applyMark,
   fillArea,
   isMark,
   PAPER,
@@ -351,17 +352,34 @@ describe("drawing studio", () => {
     actions.length = 0;
     const clear: Mark = { tool: "clear", color: "#ffffff", size: 1, points: [[0, 0]] };
     replay(ctx, new Uint8Array(PAPER * PAPER_HEIGHT), [path, clear, path]);
-    expect(actions).toEqual([
-      "clear",
-      "point",
-      "point",
-      "stroke",
-      "clear",
-      "point",
-      "point",
-      "stroke",
-    ]);
+    expect(actions).toEqual(["clear", "point", "point", "stroke"]);
+    // Undoing the clear still restores the earlier drawing.
+    actions.length = 0;
+    replay(ctx, new Uint8Array(PAPER * PAPER_HEIGHT), [path]);
+    expect(actions).toEqual(["clear", "point", "point", "stroke"]);
+    actions.length = 0;
+    applyMark(ctx, new Uint8Array(PAPER * PAPER_HEIGHT), path);
+    expect(actions).toEqual(["point", "point", "stroke"]);
+    actions.length = 0;
+    applyMark(ctx, new Uint8Array(PAPER * PAPER_HEIGHT), clear);
+    expect(actions).toEqual(["clear"]);
   });
+  it("skips every mark before the most recent clear without modifying history", () => {
+    let reads = 0;
+    let clears = 0;
+    const ctx = {
+      clearRect: () => { clears++; },
+      getImageData: () => { reads++; throw new Error("Erased fill must not be replayed"); },
+    } as unknown as CanvasRenderingContext2D;
+    const fill: Mark = { tool: "fill", color: "#123456", size: 10, points: [[1, 1]] };
+    const clear: Mark = { tool: "clear", color: "#ffffff", size: 1, points: [[0, 0]] };
+    const marks = [fill, clear, fill, clear];
+    replay(ctx, new Uint8Array(PAPER * PAPER_HEIGHT), marks);
+    expect(clears).toBe(1);
+    expect(reads).toBe(0);
+    expect(marks).toEqual([fill, clear, fill, clear]);
+  });
+
   it("seals one and two pixel gaps in a bucket barrier without altering its source", () => {
     const width = 7;
     const mask = new Uint8Array(width * 7);

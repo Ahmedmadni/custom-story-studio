@@ -39,6 +39,7 @@ import {
 import {
   PAPER,
   PAPER_HEIGHT,
+  applyMark,
   fillArea,
   isMark,
   replay,
@@ -551,7 +552,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       const mark = (back ? done : undone).pop();
       if (!mark) return;
       (back ? undone : done).push(mark);
-      replay(canvas.current!.getContext("2d")!, boundary.current, done);
+      const ctx = canvas.current!.getContext("2d")!;
+      // Undo reconstructs the canonical history. Redo can append just one
+      // mark to that canvas; recording new input clears the redo stack.
+      if (back) replay(ctx, boundary.current, done);
+      else applyMark(ctx, boundary.current, mark);
       save();
     },
     [save],

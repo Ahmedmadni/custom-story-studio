@@ -421,21 +421,27 @@ export function fillArea(ctx: CanvasRenderingContext2D, outline: Uint8Array, mar
   return true;
 }
 
+export function applyMark(ctx: CanvasRenderingContext2D, outline: Uint8Array, mark: Mark) {
+  if (mark.tool === "clear") ctx.clearRect(0, 0, PAPER, PAPER_HEIGHT);
+  else if (mark.tool === "fill") fillArea(ctx, outline, mark);
+  else if (usesWholeStroke(mark)) smoothStroke(ctx, mark);
+  else
+    mark.points.forEach((p, i) =>
+      segment(
+        ctx,
+        mark,
+        mark.points[Math.max(0, i - 1)],
+        p,
+        mark.pressures ? (mark.pressures[Math.max(0, i - 1)] + mark.pressures[i]) / 2 : 1,
+      ),
+    );
+}
+
 export function replay(ctx: CanvasRenderingContext2D, outline: Uint8Array, marks: Mark[]) {
   ctx.clearRect(0, 0, PAPER, PAPER_HEIGHT);
-  for (const mark of marks) {
-    if (mark.tool === "clear") ctx.clearRect(0, 0, PAPER, PAPER_HEIGHT);
-    else if (mark.tool === "fill") fillArea(ctx, outline, mark);
-    else if (usesWholeStroke(mark)) smoothStroke(ctx, mark);
-    else
-      mark.points.forEach((p, i) =>
-        segment(
-          ctx,
-          mark,
-          mark.points[Math.max(0, i - 1)],
-          p,
-          mark.pressures ? (mark.pressures[Math.max(0, i - 1)] + mark.pressures[i]) / 2 : 1,
-        ),
-      );
-  }
+  // A clear erases the entire paint layer. Earlier marks remain in history so
+  // undo can reveal them, but drawing them now would waste time and memory.
+  let start = marks.length;
+  while (start > 0 && marks[start - 1].tool !== "clear") start--;
+  for (let i = start; i < marks.length; i++) applyMark(ctx, outline, marks[i]);
 }
