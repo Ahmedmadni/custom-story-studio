@@ -32,6 +32,7 @@ import {
   rememberColor,
   savedColors,
   savedToolSettings,
+  stylusSamplePressure,
   type PaintTool,
   type ToolSetting,
 } from "./controls";
@@ -374,7 +375,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       opacity: selected === "eraser" ? 1 : opacity / 100,
       points: [at],
       ...(selected === "fill" ? { tolerance: fillTolerance, fillMode } : {}),
-      ...(e.pointerType === "pen" ? { pressures: [e.pressure] } : {}),
+      ...(e.pointerType === "pen" ? { pressures: [stylusSamplePressure(e.pressure, 0.5)] } : {}),
     };
     const ctx = e.currentTarget.getContext("2d")!;
     if (selected === "fill") {
@@ -469,10 +470,13 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       if (prev[0] === at[0] && prev[1] === at[1]) continue;
       if (drag.mark.points.length >= 20000) break;
       drag.mark.points.push(at);
-      if (drag.mark.pressures) drag.mark.pressures.push(sample.pressure);
-      const pressure = drag.mark.pressures
-        ? (drag.mark.pressures[drag.mark.pressures.length - 2] + sample.pressure) / 2
-        : 1;
+      let pressure = 1;
+      if (drag.mark.pressures) {
+        const previous = drag.mark.pressures[drag.mark.pressures.length - 1];
+        const current = stylusSamplePressure(sample.pressure, previous, e.type === "pointerup");
+        drag.mark.pressures.push(current);
+        pressure = (previous + current) / 2;
+      }
       if (drag.mark.tool !== "marker" && drag.mark.tool !== "watercolor") {
         segment(e.currentTarget.getContext("2d")!, drag.mark, prev, at, pressure);
       }
