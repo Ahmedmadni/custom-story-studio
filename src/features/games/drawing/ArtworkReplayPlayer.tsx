@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, Download } from "lucide-react";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { playbackFrame, playbackDuration, playbackPositionAtTime, playbackTimeAtPosition, type PlaybackSource } from "./playback-source";
-import { createLiveLayerRenderer } from "./live-layers";
+import { playbackDuration, playbackTimeAtPosition, type PlaybackSource } from "./playback-source";
+import { createPlaybackRenderer } from "./progressive-playback";
 import { PAPER, PAPER_HEIGHT } from "./paint";
 import { canExportReplayVideo, exportReplayVideo, replayVideoExtension } from "./replay-video";
 
@@ -13,7 +13,7 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
   onClose: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [renderer] = useState(createLiveLayerRenderer);
+  const [renderer] = useState(createPlaybackRenderer);
   const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -31,12 +31,12 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
     try {
       const context = canvas.current?.getContext("2d");
       if (!context) throw new Error("Playback canvas unavailable");
-      renderer.render(context, outline, playbackFrame(replay, position));
+      renderer.position(context, outline, replay, 0);
     } catch {
       setError(true);
       setPlaying(false);
     }
-  }, [renderer, outline, replay, position]);
+  }, [renderer, outline, replay]);
   useEffect(() => {
     if (!playing || !duration || error) return;
     let frame = 0;
@@ -44,14 +44,21 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
     const tick = (now: number) => {
       if (previous !== undefined) elapsed.current = Math.min(duration, elapsed.current + (now - previous) * speed);
       previous = now;
-      const next = playbackPositionAtTime(replay, elapsed.current, duration);
-      setPosition(next);
+      try {
+        const context = canvas.current?.getContext("2d");
+        if (!context) throw new Error("Playback canvas unavailable");
+        setPosition(renderer.time(context, outline, replay, elapsed.current, duration));
+      } catch {
+        setError(true);
+        setPlaying(false);
+        return;
+      }
       if (elapsed.current >= duration) setPlaying(false);
       else frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, speed, duration, replay, error]);
+  }, [playing, speed, duration, replay, error, renderer, outline]);
   useEffect(() => () => renderer.reset(), [renderer]);
   useEffect(() => () => {
     exportController.current?.abort();
@@ -97,11 +104,16 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
     setPlaying(false);
     elapsed.current = playbackTimeAtPosition(replay, next);
     setPosition(next);
+    try {
+      const context = canvas.current?.getContext("2d");
+      if (!context) throw new Error("Playback canvas unavailable");
+      renderer.position(context, outline, replay, next);
+    } catch { setError(true); }
   }
   function toggle() {
     if (playing) setPlaying(false);
     else {
-      if (ended) { elapsed.current = 0; setPosition(0); }
+      if (ended) { seek(0); }
       setPlaying(true);
     }
   }
@@ -110,7 +122,7 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
       <DialogTitle>{replay.order === "recorded-session" ? "تسجيل جلسة الرسم" : "مراحل رسمتك"}</DialogTitle>
       <DialogDescription>
         {replay.order === "recorded-session"
-          ? "تسجيل زمني للتعديلات المكتملة من بداية الجلسة؛ لا يتضمن حركة القلم داخل كل ضربة."
+          ? "تسجيل زمني للتعديلات، مع حركة القلم التدريجية عند توفر عيناتها. التسجيلات القديمة تعرض الخطوط المكتملة."
           : replay.order === "layer-stack-order"
           ? "إعادة بناء الخطوات حسب ترتيب الطبقات الحالي، وليست تسجيلًا زمنيًا أصليًا."
           : "إعادة بناء الخطوات المحفوظة بسرعة تقديرية، وليست تسجيلًا زمنيًا أصليًا."}
