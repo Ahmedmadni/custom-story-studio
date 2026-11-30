@@ -1,0 +1,80 @@
+import { describe, expect, it } from "bun:test";
+import {
+  addPaintLayer, appendLayerMark, fromFlatHistory, isLayeredDrawing,
+  MAX_PAINT_LAYERS, movePaintLayer, renderPaintLayers, updatePaintLayer,
+} from "../src/features/games/drawing/layers";
+import { type Mark } from "../src/features/games/drawing/paint";
+
+const mark: Mark = { tool: "ink", color: "#123456", size: 12, points: [[10, 10], [20, 20]] };
+const clear: Mark = { tool: "clear", color: "#ffffff", size: 1, points: [[0, 0]] };
+
+describe("isolated drawing layers", () => {
+  it("wraps existing history without changing it", () => {
+    const original = [mark, clear, mark];
+    const drawing = fromFlatHistory(original);
+    expect(isLayeredDrawing(drawing)).toBe(true);
+    expect(drawing.layers[0].marks).toEqual(original);
+    expect(drawing.layers[0].marks).not.toBe(original);
+    const next = appendLayerMark(drawing, mark);
+    expect(next.layers[0].marks.length).toBe(4);
+    expect(original.length).toBe(3);
+    expect(drawing.layers[0].marks.length).toBe(3);
+  });
+
+  it("isolates editing, reordering, opacity and visibility", () => {
+    const base = fromFlatHistory([mark]);
+    let drawing = addPaintLayer(base, "detail", "تفاصيل");
+    drawing = appendLayerMark(drawing, mark);
+    drawing = appendLayerMark(drawing, clear);
+    expect(drawing.layers[0].marks).toEqual([mark]);
+    expect(drawing.layers[1].marks).toEqual([mark, clear]);
+    drawing = updatePaintLayer(drawing, "detail", { opacity: 0.3, name: "ألوان" });
+    drawing = movePaintLayer(drawing, "detail", 0);
+    expect(drawing.layers.map((layer) => layer.id)).toEqual(["detail", "base"]);
+    expect(drawing.layers[0].opacity).toBe(0.3);
+    drawing = updatePaintLayer(drawing, "detail", { visible: false });
+    expect(() => appendLayerMark(drawing, mark)).toThrow();
+    expect(base.layers.length).toBe(1);
+  });
+
+  it("rejects malformed records, invalid settings, duplicates and excessive layers", () => {
+    const base = fromFlatHistory([]);
+    expect(isLayeredDrawing([])).toBe(false);
+    expect(isLayeredDrawing({ ...base, activeLayerId: "missing" })).toBe(false);
+    expect(isLayeredDrawing({ ...base, version: 3 })).toBe(false);
+    expect(isLayeredDrawing({ ...base, layers: [{ ...base.layers[0], marks: [null] }] })).toBe(false);
+    expect(() => addPaintLayer(base, "base", "duplicate")).toThrow();
+    expect(() => updatePaintLayer(base, "base", { opacity: NaN })).toThrow();
+    expect(() => updatePaintLayer(base, "base", { opacity: 1.1 })).toThrow();
+    expect(() => updatePaintLayer(base, "base", { name: " " })).toThrow();
+    expect(() => movePaintLayer(base, "base", -1)).toThrow();
+    let drawing = base;
+    for (let i = 1; i < MAX_PAINT_LAYERS; i++) drawing = addPaintLayer(drawing, "layer" + i, "Layer " + i);
+    expect(() => addPaintLayer(drawing, "overflow", "Overflow")).toThrow();
+  });
+
+  it("composites only visible layers in stack order with their own opacity", () => {
+    let drawing = fromFlatHistory([]);
+    drawing = updatePaintLayer(drawing, "base", { opacity: 0.7 });
+    drawing = addPaintLayer(drawing, "hidden", "Hidden");
+    drawing = updatePaintLayer(drawing, "hidden", { visible: false });
+    drawing = addPaintLayer(drawing, "top", "Top");
+    drawing = updatePaintLayer(drawing, "top", { opacity: 0.3 });
+    let clears = 0;
+    const scratch = {
+      getContext: () => ({ clearRect: () => { clears++; } }),
+    } as unknown as HTMLCanvasElement;
+    const alphas: number[] = [];
+    const output = {
+      save: () => {},
+      restore: () => {},
+      setTransform: () => {},
+      clearRect: () => {},
+      globalAlpha: 1,
+      drawImage() { alphas.push(this.globalAlpha); },
+    } as unknown as CanvasRenderingContext2D;
+    renderPaintLayers(output, new Uint8Array(), drawing, () => scratch);
+    expect(alphas).toEqual([0.7, 0.3]);
+    expect(clears).toBe(2);
+  });
+});
