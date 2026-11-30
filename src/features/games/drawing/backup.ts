@@ -1,5 +1,6 @@
 import { isMark, type Mark } from "./paint";
 import { drawingStorageKey } from "./progress";
+import type { DrawingRecord } from "./layer-storage";
 
 export interface DrawingBackup {
   app: "kidzy-drawing";
@@ -60,12 +61,14 @@ export function parseDrawingBackup(text: string, ids: readonly string[]): Drawin
   return backup as DrawingBackup;
 }
 
+type RestorePayload = { drawings: Record<string, DrawingRecord> };
+
 type RestoreStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export type RestoreSnapshot = ReadonlyMap<string, string | null>;
 
 export function inspectDrawingRestore(
   storage: Pick<Storage, "getItem">,
-  backup: DrawingBackup,
+  backup: RestorePayload,
 ): RestoreSnapshot {
   return new Map(
     Object.keys(backup.drawings).map((id) => {
@@ -77,7 +80,7 @@ export function inspectDrawingRestore(
 
 export function restoreDrawingBackup(
   storage: RestoreStorage,
-  backup: DrawingBackup,
+  backup: RestorePayload,
   replace: boolean,
   confirmed?: RestoreSnapshot,
 ): number {
