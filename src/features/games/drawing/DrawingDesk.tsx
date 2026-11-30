@@ -21,6 +21,7 @@ import {
   ZoomIn,
   ZoomOut,
   Layers,
+  Film,
 } from "lucide-react";
 import { PenRack } from "./PenRack";
 import { ColorPalette } from "./ColorPalette";
@@ -55,6 +56,9 @@ import {
 import { drawingStorageKey, hasPaintAfterClear, lastSavedDrawingKey } from "./progress";
 import { composeArtwork, composeLayeredArtwork } from "./export-artwork";
 import { LayerPanel } from "./LayerPanel";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { ArtworkReplayPlayer } from "./ArtworkReplayPlayer";
+import { createArtworkReplay, type ArtworkReplay } from "./artwork-replay";
 import { appendLayerMark, applyLayerCommand, fromFlatHistory, type LayerCommand } from "./layers";
 import { createLayerHistory, commitLayerHistory, selectHistoryLayer, stepLayerHistory, MAX_LAYER_HISTORY, type LayerHistory } from "./layer-history";
 import { persistLayeredDrawing, readLayeredSnapshot } from "./layer-storage";
@@ -106,6 +110,8 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const layerHistory = useRef<LayerHistory | null>(null);
   const [layerRenderer] = useState(createLiveLayerRenderer);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [replaySnapshot, setReplaySnapshot] = useState<ArtworkReplay | null>(null);
+  const replayTrigger = useRef<HTMLButtonElement>(null);
   const savedSnapshot = useRef<{ key: string; raw: string | null } | null>(null);
   const active = useRef<{ pointer: number; mark: Mark } | null>(null);
   const [previewFrames] = useState(() =>
@@ -287,6 +293,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     let gone = false;
     savedSnapshot.current = null;
     layerHistory.current = null;
+    setReplaySnapshot(null);
     layerRenderer.reset();
     setSaveWarning("");
     setUnsaved(false);
@@ -666,7 +673,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     [save, redrawLayers],
   );
   useEffect(() => {
-    if (load !== "ready") return;
+    if (load !== "ready" || replaySnapshot) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
@@ -689,7 +696,14 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [load, step]);
+  }, [load, step, replaySnapshot]);
+  function openReplay() {
+    if (active.current || pendingTouch.current || load !== "ready") return;
+    const record = layerHistory.current?.present ?? history.current.done;
+    const snapshot = createArtworkReplay(record);
+    if (!snapshot.total) { setMessage("أضف بعض الخطوط الظاهرة أولًا لتشغيل مراحل الرسم."); return; }
+    setReplaySnapshot(snapshot);
+  }
   function composed() {
     if (layerHistory.current) return composeLayeredArtwork(layerHistory.current.present, boundary.current, art.current);
     return composeArtwork(
@@ -751,6 +765,9 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
               <ZoomIn size={18} />
             </button>
           </div>
+          <button type="button" ref={replayTrigger} className="desk-download" disabled={load !== "ready"} onClick={openReplay} aria-label="عرض مراحل الرسم">
+            <Film size={18} /> مراحل الرسم
+          </button>
           <button className="desk-download" disabled={load !== "ready"} onClick={download}>
             <Download size={18} /> صورة PNG
           </button>
@@ -763,6 +780,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
           </button>
         </div>
       </div>
+      <Dialog open={replaySnapshot !== null} onOpenChange={open => { if (!open) setReplaySnapshot(null); }}>
+        <DialogContent className="desk-replay-dialog" onCloseAutoFocus={event => { event.preventDefault(); replayTrigger.current?.focus(); }}>
+          {replaySnapshot && <ArtworkReplayPlayer replay={replaySnapshot} outline={boundary.current} art={art.current} onClose={() => setReplaySnapshot(null)} />}
+        </DialogContent>
+      </Dialog>
       <div className="rack-shell">
         <PenRack tool={tool} color={color} onSelect={chooseTool} />
         <div className="rack-controls">
