@@ -505,6 +505,47 @@ try {
   assert.equal(await pixelSnapshot(), sessionDrawn);
   assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), sessionSaved);
   console.log("Portable session download, invalid/wrong-sheet rejection, reload, import and exact frame preservation passed.");
+  // Deterministic long stroke: enough time to observe a partial frame even on CI.
+  page.once("dialog", dialog => dialog.accept());
+  await sessionControls.getByRole("button", { name: "حذف التسجيل", exact: true }).click();
+  await fileInput.waitFor({ state: "attached" });
+  const syntheticLayer = { id: "base", name: "Test", visible: true, opacity: 1, marks: [] };
+  const syntheticSession = {
+    app: "kidzy-drawing-session", version: 1, sheetId: "blank", durationMs: 4000, stopped: "manual",
+    marks: [{ tool: "ink", color: "#ff0000", size: 50, points: [[100,100],[400,100],[800,100]], pressures: [0.5,0.7,1] }],
+    frames: [
+      { atMs: 0, activeLayerId: "base", layers: [syntheticLayer] },
+      { atMs: 3500, activeLayerId: "base", layers: [{ ...syntheticLayer, marks: [0] }], stroke: { layerId: "base", sampleTimes: [300,1300,3000] } }
+    ]
+  };
+  await fileInput.setInputFiles({ name: "progressive.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(syntheticSession)) });
+  await sessionControls.getByRole("button", { name: "مشاهدة التسجيل", exact: true }).click();
+  await sessionSlider.waitFor({ state: "visible" });
+  await sessionDialog.getByRole("button", { name: "تشغيل مراحل الرسم", exact: true }).click();
+  await page.waitForFunction(() => {
+    const ctx = document.querySelector('canvas[aria-label="معاينة مراحل الرسم"]')?.getContext("2d");
+    return ctx && ctx.getImageData(100,100,1,1).data[3] > 0 && ctx.getImageData(800,100,1,1).data[3] === 0;
+  });
+  await sessionDialog.getByRole("button", { name: "إيقاف مؤقت", exact: true }).click();
+  const pausedPixels = await sessionDialog.locator("canvas").evaluate(element => element.toDataURL());
+  await page.waitForTimeout(250);
+  assert.equal(await sessionDialog.locator("canvas").evaluate(element => element.toDataURL()), pausedPixels);
+  await sessionDialog.getByRole("button", { name: "تشغيل مراحل الرسم", exact: true }).click();
+  await page.waitForFunction(() => {
+    const ctx = document.querySelector('canvas[aria-label="معاينة مراحل الرسم"]')?.getContext("2d");
+    return ctx && ctx.getImageData(800,100,1,1).data[3] > 0;
+  });
+  await sessionSlider.fill("1");
+  const completedPixels = await sessionDialog.locator("canvas").evaluate(element => element.toDataURL());
+  await sessionSlider.fill("0");
+  await sessionSlider.fill("1");
+  assert.equal(await sessionDialog.locator("canvas").evaluate(element => element.toDataURL()), completedPixels);
+  await sessionDialog.getByRole("button", { name: "العودة إلى المرسم" }).click();
+  await sessionDialog.waitFor({ state: "hidden" });
+  assert.equal(await pixelSnapshot(), sessionDrawn);
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), sessionSaved);
+  console.log("Progressive playback: partial pixels, paused frame, final seek and original drawing isolation passed.");
+
 
 
   await download(page.getByRole("button", { name: "صورة PNG" }), "layered-drawing.png", [137, 80, 78, 71]);
