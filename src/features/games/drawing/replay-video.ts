@@ -1,5 +1,5 @@
-import { playbackFrame, playbackDuration, playbackPositionAtTime, type PlaybackSource } from "./playback-source";
-import { createLiveLayerRenderer } from "./live-layers";
+import { playbackDuration, type PlaybackSource } from "./playback-source";
+import { createPlaybackRenderer } from "./progressive-playback";
 import { PAPER, PAPER_HEIGHT } from "./paint";
 
 export function chooseReplayVideoMime(supported: (mime: string) => boolean): string | undefined {
@@ -36,13 +36,9 @@ export async function exportReplayVideo({
   const paintContext = paint.getContext("2d");
   const outputContext = output.getContext("2d");
   if (!paintContext || !outputContext) throw new Error("Video canvas unavailable");
-  const renderer = createLiveLayerRenderer();
-  let lastPosition = -1;
-  function draw(position: number) {
-    if (position !== lastPosition) {
-      renderer.render(paintContext!, outline, playbackFrame(replay, position));
-      lastPosition = position;
-    }
+  const renderer = createPlaybackRenderer();
+  function draw(elapsed: number) {
+    renderer.time(paintContext!, outline, replay, elapsed, duration);
     outputContext!.globalCompositeOperation = "source-over";
     outputContext!.fillStyle = "#fff";
     outputContext!.fillRect(0, 0, PAPER, PAPER_HEIGHT);
@@ -105,7 +101,7 @@ export async function exportReplayVideo({
         const elapsed = now - start;
         try {
           if (now - lastDraw >= 1000 / 30 || elapsed >= duration + hold) {
-            draw(playbackPositionAtTime(replay, elapsed, duration));
+            draw(elapsed);
             lastDraw = now;
             onProgress(Math.min(1, elapsed / (duration + hold)));
           }
