@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { createLiveLayerRenderer } from "../src/features/games/drawing/live-layers";
-import { addPaintLayer, appendLayerMark, fromFlatHistory, updatePaintLayer } from "../src/features/games/drawing/layers";
+import { addPaintLayer, appendLayerMark, fromFlatHistory, updatePaintLayer, applyLayerCommand } from "../src/features/games/drawing/layers";
 import type { Mark } from "../src/features/games/drawing/paint";
 
 const first: Mark = { tool: "ink", color: "#123456", size: 12, points: [[10, 10]] };
@@ -77,5 +77,31 @@ describe("incremental layer raster cache", () => {
     f.renderer.reset();
     f.renderer.render(f.output.ctx, f.outline, base);
     expect(f.surfaces).toHaveLength(3);
+  });
+});
+
+describe("recorded snapshot memory management", () => {
+  it("does not replay identical mark references from a new snapshot array", () => {
+    const f = fixture();
+    const base = fromFlatHistory([first, second]);
+    f.renderer.render(f.output.ctx, f.outline, base);
+    const equivalent = updatePaintLayer(fromFlatHistory([first, second]), "base", { opacity: .5 });
+    f.renderer.render(f.output.ctx, f.outline, equivalent);
+    expect(f.surfaces[0].actions).toEqual(["clear", "paint:10", "paint:20"]);
+    f.renderer.render(f.output.ctx, f.outline, fromFlatHistory([first, third]));
+    expect(f.surfaces[0].actions.slice(-3)).toEqual(["clear", "paint:10", "paint:30"]);
+  });
+  it("releases removed layers, invalidated outlines and the draft surface on reset", () => {
+    const f = fixture();
+    const base = addPaintLayer(fromFlatHistory([first]), "top", "Top");
+    f.renderer.render(f.output.ctx, f.outline, base, third);
+    expect(f.surfaces).toHaveLength(3);
+    f.renderer.render(f.output.ctx, f.outline, applyLayerCommand(base, { type: "remove", id: "top" }));
+    expect(f.surfaces[1].canvas.width).toBe(0);
+    expect(f.surfaces[1].canvas.height).toBe(0);
+    f.renderer.render(f.output.ctx, new Uint8Array(), fromFlatHistory([first]));
+    expect(f.surfaces[0].canvas.width).toBe(0);
+    f.renderer.reset();
+    expect(f.surfaces.every(surface => surface.canvas.width === 0 && surface.canvas.height === 0)).toBe(true);
   });
 });

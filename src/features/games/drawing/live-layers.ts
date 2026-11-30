@@ -6,6 +6,14 @@ export function createLiveLayerRenderer(createCanvas: () => HTMLCanvasElement = 
   const cached = new Map<string, { marks: Mark[]; canvas: HTMLCanvasElement }>();
   let lastOutline: Uint8Array | undefined;
   let scratch: HTMLCanvasElement | undefined;
+  function release(canvas: HTMLCanvasElement) {
+    // Release large backing stores immediately, rather than waiting for GC.
+    canvas.width = canvas.height = 0;
+  }
+  function clearCache() {
+    for (const entry of cached.values()) release(entry.canvas);
+    cached.clear();
+  }
   function makeCanvas() {
     const canvas = createCanvas();
     canvas.width = PAPER;
@@ -15,11 +23,14 @@ export function createLiveLayerRenderer(createCanvas: () => HTMLCanvasElement = 
   return {
     render(output: CanvasRenderingContext2D, outline: Uint8Array, drawing: LayeredDrawing, draft?: Mark) {
       if (outline !== lastOutline) {
-        cached.clear();
+        clearCache();
         lastOutline = outline;
       }
-      for (const id of cached.keys()) {
-        if (!drawing.layers.some(layer => layer.id === id)) cached.delete(id);
+      for (const [id, entry] of cached) {
+        if (!drawing.layers.some(layer => layer.id === id)) {
+          release(entry.canvas);
+          cached.delete(id);
+        }
       }
       output.save();
       try {
@@ -37,7 +48,7 @@ export function createLiveLayerRenderer(createCanvas: () => HTMLCanvasElement = 
             // directly. Undo, replaced histories and changed outlines must replay.
             // The document engine shares immutable completed mark references.
             const previous = entry?.marks;
-            if (previous && previous.length < layer.marks.length &&
+            if (previous && previous.length <= layer.marks.length &&
                 previous.every((mark, index) => mark === layer.marks[index])) {
               for (let index = previous.length; index < layer.marks.length; index++) {
                 applyMark(context, outline, layer.marks[index]);
@@ -65,7 +76,8 @@ export function createLiveLayerRenderer(createCanvas: () => HTMLCanvasElement = 
       }
     },
     reset() {
-      cached.clear();
+      clearCache();
+      if (scratch) release(scratch);
       scratch = undefined;
       lastOutline = undefined;
     },
