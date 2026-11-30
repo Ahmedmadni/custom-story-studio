@@ -1,4 +1,5 @@
 import { PAPER, PAPER_HEIGHT, replay, type Mark } from "./paint";
+import { renderPaintLayers, type LayeredDrawing } from "./layers";
 
 /** Snapshot completed work without changing the visible canvas or its history. */
 export function composeArtwork(
@@ -30,4 +31,20 @@ export function composeArtwork(
   ctx.globalCompositeOperation = "multiply";
   if (art) ctx.drawImage(art, 0, 0, PAPER, PAPER_HEIGHT);
   return output;
+}
+
+/** Export the committed layer stack, excluding in-progress pointer input. */
+export function composeLayeredArtwork(
+  drawing: LayeredDrawing,
+  outline: Uint8Array,
+  art: HTMLImageElement | null,
+  createCanvas: () => HTMLCanvasElement = () => document.createElement("canvas"),
+) {
+  const paint = createCanvas();
+  paint.width = PAPER;
+  paint.height = PAPER_HEIGHT;
+  const context = paint.getContext("2d");
+  if (!context) throw new Error("Artwork canvas unavailable");
+  renderPaintLayers(context, outline, drawing, createCanvas);
+  return composeArtwork(paint, outline, [], false, art, createCanvas);
 }
