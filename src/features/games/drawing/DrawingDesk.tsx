@@ -165,7 +165,8 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       break;
     }
   }
-  const canClear = marks.length > lastClear + 1 && (!layered || layered.layers.find(layer => layer.id === layered.activeLayerId)!.visible);
+  const activeLayer = layered?.layers.find(layer => layer.id === layered.activeLayerId);
+  const canClear = marks.length > lastClear + 1 && (!activeLayer || (activeLayer.visible && !activeLayer.locked));
   const setting =
     tool in DEFAULT_TOOL_SETTINGS ? toolSettings[tool as PaintTool] : toolSettings.brush;
   const { size, opacity, nibAngle = 36 } = setting;
@@ -446,8 +447,9 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       return;
     }
     const currentLayers = layerHistory.current?.present;
-    if (currentLayers && !currentLayers.layers.find(layer => layer.id === currentLayers.activeLayerId)!.visible) {
-      setMessage("الطبقة المحددة مخفية. أظهرها أولًا.");
+    const selectedLayer = currentLayers?.layers.find(layer => layer.id === currentLayers.activeLayerId);
+    if (selectedLayer && (!selectedLayer.visible || selectedLayer.locked)) {
+      setMessage(selectedLayer.locked ? "الطبقة المحددة مقفلة. افتح قفلها أولًا." : "الطبقة المحددة مخفية. أظهرها أولًا.");
       return;
     }
     const mark: Mark = {
