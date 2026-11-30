@@ -22,6 +22,8 @@ import {
   ZoomOut,
   Layers,
   Film,
+  Circle,
+  Square,
 } from "lucide-react";
 import { PenRack } from "./PenRack";
 import { ColorPalette } from "./ColorPalette";
@@ -58,7 +60,9 @@ import { composeArtwork, composeLayeredArtwork } from "./export-artwork";
 import { LayerPanel } from "./LayerPanel";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ArtworkReplayPlayer } from "./ArtworkReplayPlayer";
-import { createArtworkReplay, type ArtworkReplay } from "./artwork-replay";
+import { createArtworkReplay } from "./artwork-replay";
+import { createSessionPlayback, type PlaybackSource } from "./playback-source";
+import { startSessionTimeline, recordSessionFrame, stopSessionTimeline, SESSION_LIMITS, type SessionTimeline } from "./session-timeline";
 import { appendLayerMark, applyLayerCommand, fromFlatHistory, type LayerCommand } from "./layers";
 import { createLayerHistory, commitLayerHistory, selectHistoryLayer, stepLayerHistory, MAX_LAYER_HISTORY, type LayerHistory } from "./layer-history";
 import { persistLayeredDrawing, readLayeredSnapshot } from "./layer-storage";
@@ -110,7 +114,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const layerHistory = useRef<LayerHistory | null>(null);
   const [layerRenderer] = useState(createLiveLayerRenderer);
   const [layersOpen, setLayersOpen] = useState(false);
-  const [replaySnapshot, setReplaySnapshot] = useState<ArtworkReplay | null>(null);
+  const [replaySnapshot, setReplaySnapshot] = useState<PlaybackSource | null>(null);
+  const sessionRef = useRef<SessionTimeline | null>(null);
+  const [session, setSession] = useState<SessionTimeline | null>(null);
+  const [sessionError, setSessionError] = useState("");
+  const recording = !!session && !session.stopped;
   const replayTrigger = useRef<HTMLButtonElement>(null);
   const savedSnapshot = useRef<{ key: string; raw: string | null } | null>(null);
   const active = useRef<{ pointer: number; mark: Mark } | null>(null);
@@ -294,6 +302,10 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     savedSnapshot.current = null;
     layerHistory.current = null;
     setReplaySnapshot(null);
+    sessionRef.current = null;
+    setSession(null);
+    setSessionError("");
+    art.current = null;
     layerRenderer.reset();
     setSaveWarning("");
     setUnsaved(false);
@@ -345,6 +357,31 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     if (current && canvas.current) layerRenderer.render(canvas.current.getContext("2d")!, boundary.current, current.present, draft);
   }, [layerRenderer]);
 
+  const captureSessionEdit = useCallback(() => {
+    const current = sessionRef.current;
+    if (!current || current.stopped) return;
+    try {
+      const next = recordSessionFrame(current, layerHistory.current?.present ?? history.current.done, performance.now());
+      sessionRef.current = next;
+      setSession(next);
+    } catch {
+      sessionRef.current = stopSessionTimeline(current, performance.now());
+      setSession(sessionRef.current);
+      setSessionError("توقف التسجيل؛ الرسم الأصلي لم يتغير.");
+    }
+  }, []);
+  useEffect(() => {
+    if (!recording) return;
+    const current = sessionRef.current;
+    if (!current) return;
+    const timer = window.setTimeout(() => {
+      if (!sessionRef.current || sessionRef.current.stopped) return;
+      const next = stopSessionTimeline(sessionRef.current, Math.max(performance.now(), current.startedAt + SESSION_LIMITS.durationMs));
+      sessionRef.current = next;
+      setSession(next);
+    }, Math.max(0, current.startedAt + SESSION_LIMITS.durationMs - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, [recording]);
   const save = useCallback(() => {
     const { done, undone } = history.current;
     const layers = layerHistory.current;
@@ -394,6 +431,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     if (next === base) return;
     layerHistory.current = next;
     redrawLayers();
+    if (command.type !== "select") captureSessionEdit();
     save();
   }
   function record(mark: Mark) {
@@ -405,6 +443,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       history.current.done.push(mark);
       history.current.undone = [];
     }
+    captureSessionEdit();
     save();
     if (mark.tool !== "eraser" && mark.tool !== "clear" && mark.fillMode !== "erase") {
       setRecentColors((previous) => {
@@ -656,6 +695,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         if (next === layerHistory.current) return;
         layerHistory.current = next;
         redrawLayers();
+        captureSessionEdit();
         save();
         return;
       }
@@ -668,9 +708,10 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       // mark to that canvas; recording new input clears the redo stack.
       if (back) replay(ctx, boundary.current, done);
       else applyMark(ctx, boundary.current, mark);
+      captureSessionEdit();
       save();
     },
-    [save, redrawLayers],
+    [save, redrawLayers, captureSessionEdit],
   );
   useEffect(() => {
     if (load !== "ready" || replaySnapshot) return;
@@ -697,8 +738,31 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [load, step, replaySnapshot]);
+  function beginSession() {
+    if (active.current || pendingTouch.current || load !== "ready" || sessionRef.current) return;
+    try {
+      const next = startSessionTimeline(layerHistory.current?.present ?? history.current.done, performance.now());
+      sessionRef.current = next;
+      setSession(next);
+      setSessionError("");
+    } catch {
+      setSessionError("تعذّر بدء التسجيل؛ الرسمة كبيرة جدًا. يمكنك استخدام عرض مراحل الرسم.");
+    }
+  }
+  function endSession() {
+    const current = sessionRef.current;
+    if (!current || current.stopped) return;
+    const next = stopSessionTimeline(current, performance.now());
+    sessionRef.current = next;
+    setSession(next);
+  }
+  function viewSession() {
+    const current = sessionRef.current;
+    if (!current?.stopped || current.frames.length < 2 || active.current || pendingTouch.current) return;
+    setReplaySnapshot(createSessionPlayback(current));
+  }
   function openReplay() {
-    if (active.current || pendingTouch.current || load !== "ready") return;
+    if (active.current || pendingTouch.current || load !== "ready" || recording) return;
     const record = layerHistory.current?.present ?? history.current.done;
     const snapshot = createArtworkReplay(record);
     if (!snapshot.total) { setMessage("أضف بعض الخطوط الظاهرة أولًا لتشغيل مراحل الرسم."); return; }
@@ -765,7 +829,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
               <ZoomIn size={18} />
             </button>
           </div>
-          <button type="button" ref={replayTrigger} className="desk-download" disabled={load !== "ready"} onClick={openReplay} aria-label="عرض مراحل الرسم">
+          <button type="button" ref={replayTrigger} className="desk-download" disabled={load !== "ready" || recording} onClick={openReplay} aria-label="عرض مراحل الرسم">
             <Film size={18} /> مراحل الرسم
           </button>
           <button className="desk-download" disabled={load !== "ready"} onClick={download}>
@@ -1071,6 +1135,17 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         </div>
       </div>
       <div className="rack-foot">
+        <div className="desk-session" role="group" aria-label="تسجيل جلسة الرسم">
+          {!session ? <button type="button" disabled={load !== "ready"} onClick={beginSession}><Circle size={17} /> بدء تسجيل الرسم</button> : recording ? (
+            <><button type="button" onClick={endSession}><Square size={17} /> إيقاف التسجيل</button><span role="status">جارٍ تسجيل التعديلات · {session.frames.length - 1} تعديل</span></>
+          ) : (
+            <><button type="button" disabled={session.frames.length < 2} onClick={viewSession}>مشاهدة التسجيل</button>
+            <button type="button" onClick={() => { if (window.confirm("حذف تسجيل الجلسة من الذاكرة؟ لن تتغير الرسمة.")) { sessionRef.current = null; setSession(null); setSessionError(""); } }}>حذف التسجيل</button>
+            <span role="status">{session.stopped === "manual" ? "انتهى التسجيل." : "توقف التسجيل تلقائيًا عند بلوغ الحد."} {session.frames.length - 1} تعديل</span></>
+          )}
+          <small>التسجيل مؤقت لهذه الصفحة فقط؛ احفظ الفيديو قبل المغادرة. الحد 5 دقائق أو 299 تعديلًا.</small>
+          {sessionError && <p role="alert">{sessionError}</p>}
+        </div>
         <div className="desk-clear">
           {confirmClear ? (
             <div role="group" aria-label="تأكيد مسح اللوحة">
