@@ -120,3 +120,31 @@ export function renderPaintLayers(
     output.restore();
   }
 }
+
+export type LayerCommand =
+  | { type: "add"; id: string; name: string }
+  | { type: "select"; id: string }
+  | { type: "update"; id: string; change: Partial<Pick<PaintLayer, "name" | "visible" | "opacity">> }
+  | { type: "move"; id: string; to: number }
+  | { type: "remove"; id: string };
+
+export function applyLayerCommand(drawing: LayeredDrawing, command: LayerCommand): LayeredDrawing {
+  if (command.type === "add") return addPaintLayer(drawing, command.id, command.name);
+  const index = drawing.layers.findIndex((layer) => layer.id === command.id);
+  if (index < 0) throw new Error("Unknown drawing layer");
+  switch (command.type) {
+    case "select":
+      return drawing.activeLayerId === command.id ? drawing : { ...drawing, activeLayerId: command.id };
+    case "update":
+      return updatePaintLayer(drawing, command.id, command.change);
+    case "move":
+      return index === command.to ? drawing : movePaintLayer(drawing, command.id, command.to);
+    case "remove": {
+      if (drawing.layers.length === 1) throw new Error("Cannot remove the final layer");
+      const layers = drawing.layers.filter((layer) => layer.id !== command.id);
+      const activeLayerId = drawing.activeLayerId === command.id
+        ? layers[Math.min(index, layers.length - 1)].id : drawing.activeLayerId;
+      return { ...drawing, layers, activeLayerId };
+    }
+  }
+}
