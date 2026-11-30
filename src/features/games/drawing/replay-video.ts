@@ -1,4 +1,4 @@
-import { replayArtworkFrame, replayDurationMs, replayPositionAtTime, type ArtworkReplay } from "./artwork-replay";
+import { playbackFrame, playbackDuration, playbackPositionAtTime, type PlaybackSource } from "./playback-source";
 import { createLiveLayerRenderer } from "./live-layers";
 import { PAPER, PAPER_HEIGHT } from "./paint";
 
@@ -18,7 +18,7 @@ export function replayVideoExtension(mime: string) {
 export async function exportReplayVideo({
   replay, outline, art, speed, signal, onProgress,
 }: {
-  replay: ArtworkReplay;
+  replay: PlaybackSource;
   outline: Uint8Array;
   art: HTMLImageElement | null;
   speed: number;
@@ -27,7 +27,7 @@ export async function exportReplayVideo({
 }): Promise<Blob> {
   if (!canExportReplayVideo() || !replay.total) throw new Error("Video export unavailable");
   if (signal.aborted || document.hidden) throw new DOMException("Cancelled", "AbortError");
-  const duration = replayDurationMs(replay) / ([0.5, 1, 2].includes(speed) ? speed : 1);
+  const duration = playbackDuration(replay) / ([0.5, 1, 2].includes(speed) ? speed : 1);
   const hold = 800;
   const paint = document.createElement("canvas");
   const output = document.createElement("canvas");
@@ -40,7 +40,7 @@ export async function exportReplayVideo({
   let lastPosition = -1;
   function draw(position: number) {
     if (position !== lastPosition) {
-      renderer.render(paintContext!, outline, replayArtworkFrame(replay, position));
+      renderer.render(paintContext!, outline, playbackFrame(replay, position));
       lastPosition = position;
     }
     outputContext!.globalCompositeOperation = "source-over";
@@ -105,7 +105,7 @@ export async function exportReplayVideo({
         const elapsed = now - start;
         try {
           if (now - lastDraw >= 1000 / 30 || elapsed >= duration + hold) {
-            draw(replayPositionAtTime(replay, elapsed, duration));
+            draw(playbackPositionAtTime(replay, elapsed, duration));
             lastDraw = now;
             onProgress(Math.min(1, elapsed / (duration + hold)));
           }
