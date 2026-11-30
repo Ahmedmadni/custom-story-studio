@@ -383,6 +383,44 @@ try {
   await page.keyboard.press("Control+z");
   assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), replayOriginal, "Replay must not mutate persisted artwork");
   await page.screenshot({ path: join(artifacts, "artwork-replay.png"), fullPage: true });
+  const exportButton = replayDialog.getByRole("button", { name: "تصدير فيديو", exact: true });
+  await exportButton.click();
+  await replayDialog.getByRole("button", { name: "إلغاء التصدير", exact: true }).click();
+  await replayDialog.getByText("أُلغي التصدير. رسمة الأصل لم تتغير.", { exact: true }).waitFor();
+  await exportButton.click();
+  const videoLink = replayDialog.getByRole("link", { name: "حفظ الفيديو", exact: true });
+  await videoLink.waitFor({ state: "visible", timeout: 30000 });
+  const metadata = await videoLink.evaluate(async element => {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.preload = "auto";
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Video decode timeout")), 10000);
+      video.onloadeddata = () => {
+        clearTimeout(timer);
+        resolve({ width: video.videoWidth, height: video.videoHeight });
+        video.removeAttribute("src");
+        video.load();
+      };
+      video.onerror = () => { clearTimeout(timer); reject(new Error("Video decode failed")); };
+      video.src = element.href;
+    });
+  });
+  assert.deepEqual(metadata, { width: 900, height: 1200 });
+  const filename = await videoLink.getAttribute("download");
+  assert.ok(filename.endsWith(".webm") || filename.endsWith(".mp4"));
+  const pendingVideo = page.waitForEvent("download");
+  await videoLink.click();
+  const videoFile = await pendingVideo;
+  const videoPath = join(artifacts, filename.endsWith(".mp4") ? "replay.mp4" : "replay.webm");
+  await videoFile.saveAs(videoPath);
+  const videoBytes = await readFile(videoPath);
+  assert.ok(videoBytes.length > 1000);
+  if (filename.endsWith(".webm")) assert.equal(videoBytes.subarray(0,4).toString("hex"), "1a45dfa3");
+  else assert.equal(videoBytes.subarray(4,8).toString(), "ftyp");
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), replayOriginal);
+  console.log("Local video export, cancellation, decoding, resolution and saved drawing integrity passed.");
+
   await replayDialog.getByRole("button", { name: "العودة إلى المرسم" }).click();
   await replayDialog.waitFor({ state: "hidden" });
   assert.equal(await pixelSnapshot(), replayOriginalPixels);
