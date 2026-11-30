@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
-  addPaintLayer, appendLayerMark, fromFlatHistory, isLayeredDrawing,
+  applyLayerCommand, addPaintLayer, appendLayerMark, fromFlatHistory, isLayeredDrawing,
   MAX_PAINT_LAYERS, movePaintLayer, renderPaintLayers, updatePaintLayer,
 } from "../src/features/games/drawing/layers";
 import { type Mark } from "../src/features/games/drawing/paint";
@@ -76,5 +76,33 @@ describe("isolated drawing layers", () => {
     renderPaintLayers(output, new Uint8Array(), drawing, () => scratch);
     expect(alphas).toEqual([0.7, 0.3]);
     expect(clears).toBe(2);
+  });
+});
+
+describe("layer panel commands", () => {
+  it("selects, adds, moves and updates layers without mutating earlier snapshots", () => {
+    const original = fromFlatHistory([mark]);
+    let drawing = applyLayerCommand(original, { type: "add", id: "detail", name: "تفاصيل" });
+    expect(drawing.activeLayerId).toBe("detail");
+    drawing = applyLayerCommand(drawing, { type: "select", id: "base" });
+    expect(drawing.activeLayerId).toBe("base");
+    drawing = applyLayerCommand(drawing, { type: "move", id: "base", to: 1 });
+    expect(drawing.layers.map(layer => layer.id)).toEqual(["detail", "base"]);
+    drawing = applyLayerCommand(drawing, { type: "update", id: "detail", change: { visible: false, opacity: 0 } });
+    expect(drawing.layers[0].visible).toBe(false);
+    expect(drawing.layers[0].opacity).toBe(0);
+    expect(original.layers.length).toBe(1);
+    expect(original.layers[0].marks).toEqual([mark]);
+  });
+  it("selects a neighboring layer after deletion and protects the last layer", () => {
+    let drawing = addPaintLayer(fromFlatHistory([mark]), "detail", "تفاصيل");
+    drawing = appendLayerMark(drawing, clear);
+    const before = drawing;
+    drawing = applyLayerCommand(drawing, { type: "remove", id: "detail" });
+    expect(drawing.activeLayerId).toBe("base");
+    expect(drawing.layers[0].marks).toEqual([mark]);
+    expect(before.layers[1].marks).toEqual([clear]);
+    expect(() => applyLayerCommand(drawing, { type: "remove", id: "base" })).toThrow();
+    expect(() => applyLayerCommand(drawing, { type: "select", id: "missing" })).toThrow();
   });
 });
