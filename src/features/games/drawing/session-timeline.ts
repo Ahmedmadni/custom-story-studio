@@ -1,16 +1,19 @@
 import { fromFlatHistory, type LayeredDrawing } from "./layers";
 import type { DrawingRecord } from "./layer-storage";
+import { timedAppend, type StrokeTiming } from "./progressive-stroke";
 
 export const SESSION_LIMITS = {
   durationMs: 300_000,
   events: 300,
   markReferences: 150_000,
+  strokeSamples: 150_000,
 } as const;
 
 export type RecordingStopReason = "manual" | "duration" | "events" | "memory";
 export interface RecordedFrame {
   readonly atMs: number;
   readonly drawing: LayeredDrawing;
+  readonly stroke?: StrokeTiming;
 }
 export interface SessionTimeline {
   readonly startedAt: number;
@@ -55,7 +58,7 @@ export function stopSessionTimeline(timeline: SessionTimeline, now: number): Ses
  * A limit ends the recorded sequence explicitly; it never deletes earlier frames.
  * No wall clock timestamps, network calls or persistent storage are needed.
  */
-export function recordSessionFrame(timeline: SessionTimeline, record: DrawingRecord, now: number): SessionTimeline {
+export function recordSessionFrame(timeline: SessionTimeline, record: DrawingRecord, now: number, stroke?: StrokeTiming): SessionTimeline {
   if (timeline.stopped) return timeline;
   const elapsed = elapsedAt(timeline, now);
   if (elapsed > SESSION_LIMITS.durationMs)
@@ -66,9 +69,16 @@ export function recordSessionFrame(timeline: SessionTimeline, record: DrawingRec
   const markReferences = timeline.markReferences + countMarks(drawing);
   if (markReferences > SESSION_LIMITS.markReferences)
     return { ...timeline, stopped: "memory" };
+  const previous = timeline.frames[timeline.frames.length - 1];
+  const sampleCount = timeline.frames.reduce((sum, frame) => sum + (frame.stroke?.sampleTimes.length ?? 0), 0);
+  // Preserve the committed edit even when optional samples are absent, invalid,
+  // or exceed their independent memory budget.
+  const timing = stroke && sampleCount + stroke.sampleTimes.length <= SESSION_LIMITS.strokeSamples &&
+    timedAppend(previous.drawing, drawing, stroke, previous.atMs, elapsed)
+    ? { layerId: stroke.layerId, sampleTimes: [...stroke.sampleTimes] } : undefined;
   return {
     ...timeline,
-    frames: [...timeline.frames, { atMs: elapsed, drawing }],
+    frames: [...timeline.frames, { atMs: elapsed, drawing, ...(timing ? { stroke: timing } : {}) }],
     markReferences,
     durationMs: elapsed,
     stopped: elapsed === SESSION_LIMITS.durationMs ? "duration" : null,

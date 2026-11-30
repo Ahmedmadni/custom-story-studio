@@ -63,6 +63,7 @@ import { ArtworkReplayPlayer } from "./ArtworkReplayPlayer";
 import { createArtworkReplay } from "./artwork-replay";
 import { createSessionPlayback, type PlaybackSource } from "./playback-source";
 import { encodeSessionFile, decodeSessionFile, MAX_SESSION_FILE_BYTES } from "./session-file";
+import type { StrokeTiming } from "./progressive-stroke";
 import { startSessionTimeline, recordSessionFrame, stopSessionTimeline, SESSION_LIMITS, type SessionTimeline } from "./session-timeline";
 import { appendLayerMark, applyLayerCommand, fromFlatHistory, type LayerCommand } from "./layers";
 import { createLayerHistory, commitLayerHistory, selectHistoryLayer, stepLayerHistory, MAX_LAYER_HISTORY, type LayerHistory } from "./layer-history";
@@ -127,7 +128,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const recording = !!session && !session.stopped;
   const replayTrigger = useRef<HTMLButtonElement>(null);
   const savedSnapshot = useRef<{ key: string; raw: string | null } | null>(null);
-  const active = useRef<{ pointer: number; mark: Mark } | null>(null);
+  const active = useRef<{ pointer: number; mark: Mark; timing?: { sessionStartedAt: number; layerId: string; sampleTimes: number[] } } | null>(null);
   const [previewFrames] = useState(() =>
     createPreviewFrames((draw) => requestAnimationFrame(draw), (frame) => cancelAnimationFrame(frame)),
   );
@@ -368,11 +369,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     if (current && canvas.current) layerRenderer.render(canvas.current.getContext("2d")!, boundary.current, current.present, draft);
   }, [layerRenderer]);
 
-  const captureSessionEdit = useCallback(() => {
+  const captureSessionEdit = useCallback((stroke?: StrokeTiming) => {
     const current = sessionRef.current;
     if (!current || current.stopped) return;
     try {
-      const next = recordSessionFrame(current, layerHistory.current?.present ?? history.current.done, performance.now());
+      const next = recordSessionFrame(current, layerHistory.current?.present ?? history.current.done, performance.now(), stroke);
       sessionRef.current = next;
       setSession(next);
     } catch {
@@ -445,7 +446,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     if (command.type !== "select") captureSessionEdit();
     save();
   }
-  function record(mark: Mark) {
+  function record(mark: Mark, stroke?: StrokeTiming) {
     if (layerHistory.current) {
       const current = layerHistory.current;
       layerHistory.current = commitLayerHistory(current, appendLayerMark(current.present, mark));
@@ -454,7 +455,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       history.current.done.push(mark);
       history.current.undone = [];
     }
-    captureSessionEdit();
+    captureSessionEdit(stroke);
     save();
     if (mark.tool !== "eraser" && mark.tool !== "clear" && mark.fillMode !== "erase") {
       setRecentColors((previous) => {
@@ -532,7 +533,13 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
-    active.current = { pointer: e.pointerId, mark };
+    const session = sessionRef.current;
+    const timing = session && !session.stopped ? {
+      sessionStartedAt: session.startedAt,
+      layerId: currentLayers?.activeLayerId ?? "base",
+      sampleTimes: [Math.max(session.durationMs, Math.min(performance.now(), e.timeStamp) - session.startedAt)],
+    } : undefined;
+    active.current = { pointer: e.pointerId, mark, timing };
     if (currentLayers) redrawLayers(mark);
     else if (usesWholeStroke(mark)) {
       smoothStroke(previewCanvas.current!.getContext("2d")!, mark);
@@ -626,6 +633,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       if (prev[0] === at[0] && prev[1] === at[1]) continue;
       if (drag.mark.points.length >= 20000) break;
       drag.mark.points.push(at);
+      if (drag.timing) {
+        const times = drag.timing.sampleTimes;
+        const atMs = Math.min(performance.now(), sample.timeStamp) - drag.timing.sessionStartedAt;
+        times.push(Math.max(times[times.length - 1], atMs));
+      }
       let pressure = 1;
       if (drag.mark.pressures) {
         const previous = drag.mark.pressures[drag.mark.pressures.length - 1];
@@ -689,7 +701,9 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       preview.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
     }
     active.current = null;
-    record(drag.mark);
+    const current = sessionRef.current;
+    record(drag.mark, drag.timing && current && current.startedAt === drag.timing.sessionStartedAt
+      ? { layerId: drag.timing.layerId, sampleTimes: drag.timing.sampleTimes } : undefined);
   }
   function clearArtwork() {
     if (active.current || pendingTouch.current || !canClear) return;
