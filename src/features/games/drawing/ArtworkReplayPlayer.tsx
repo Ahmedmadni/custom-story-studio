@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, Download } from "lucide-react";
 import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { replayArtworkFrame, replayDurationMs, replayPositionAtTime, type ArtworkReplay } from "./artwork-replay";
+import { playbackFrame, playbackDuration, playbackPositionAtTime, playbackTimeAtPosition, type PlaybackSource } from "./playback-source";
 import { createLiveLayerRenderer } from "./live-layers";
 import { PAPER, PAPER_HEIGHT } from "./paint";
 import { canExportReplayVideo, exportReplayVideo, replayVideoExtension } from "./replay-video";
 
 export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
-  replay: ArtworkReplay;
+  replay: PlaybackSource;
   outline: Uint8Array;
   art: HTMLImageElement | null;
   onClose: () => void;
@@ -25,13 +25,13 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
   const exportController = useRef<AbortController | null>(null);
   const videoUrl = useRef<string | null>(null);
   const elapsed = useRef(0);
-  const duration = replayDurationMs(replay);
-  const ended = position >= replay.total;
+  const duration = playbackDuration(replay);
+  const ended = position >= replay.total && elapsed.current >= duration;
   useEffect(() => {
     try {
       const context = canvas.current?.getContext("2d");
       if (!context) throw new Error("Playback canvas unavailable");
-      renderer.render(context, outline, replayArtworkFrame(replay, position));
+      renderer.render(context, outline, playbackFrame(replay, position));
     } catch {
       setError(true);
       setPlaying(false);
@@ -44,9 +44,9 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
     const tick = (now: number) => {
       if (previous !== undefined) elapsed.current = Math.min(duration, elapsed.current + (now - previous) * speed);
       previous = now;
-      const next = replayPositionAtTime(replay, elapsed.current, duration);
+      const next = playbackPositionAtTime(replay, elapsed.current, duration);
       setPosition(next);
-      if (next >= replay.total) setPlaying(false);
+      if (elapsed.current >= duration) setPlaying(false);
       else frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
@@ -95,7 +95,7 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
   function seek(value: number) {
     const next = Math.max(0, Math.min(replay.total, Math.floor(value)));
     setPlaying(false);
-    elapsed.current = replay.total ? next / replay.total * duration : 0;
+    elapsed.current = playbackTimeAtPosition(replay, next);
     setPosition(next);
   }
   function toggle() {
@@ -107,9 +107,11 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
   }
   return (
     <div className="desk-replay" dir="rtl">
-      <DialogTitle>مراحل رسمتك</DialogTitle>
+      <DialogTitle>{replay.order === "recorded-session" ? "تسجيل جلسة الرسم" : "مراحل رسمتك"}</DialogTitle>
       <DialogDescription>
-        {replay.order === "layer-stack-order"
+        {replay.order === "recorded-session"
+          ? "تسجيل زمني للتعديلات المكتملة من بداية الجلسة؛ لا يتضمن حركة القلم داخل كل ضربة."
+          : replay.order === "layer-stack-order"
           ? "إعادة بناء الخطوات حسب ترتيب الطبقات الحالي، وليست تسجيلًا زمنيًا أصليًا."
           : "إعادة بناء الخطوات المحفوظة بسرعة تقديرية، وليست تسجيلًا زمنيًا أصليًا."}
       </DialogDescription>
