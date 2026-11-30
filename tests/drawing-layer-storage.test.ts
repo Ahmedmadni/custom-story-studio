@@ -83,3 +83,12 @@ describe("version-aware layer persistence", () => {
     expect(persistLayeredDrawing(storage, key, raw, drawing)).toBe(JSON.stringify(drawing));
   });
 });
+
+it("persists a locked base layer without flattening away its protection", () => {
+  const raw = JSON.stringify([mark]);
+  const { storage } = fixture(raw);
+  const drawing = updatePaintLayer(fromFlatHistory([mark]), "base", { locked: true });
+  const saved = persistLayeredDrawing(storage, key, raw, drawing)!;
+  expect(parseDrawingRecord(saved)).toEqual(drawing);
+  expect(readLayeredSnapshot(storage, key).drawing.layers[0].locked).toBe(true);
+});

@@ -29,7 +29,7 @@ function canStayFlat(drawing: LayeredDrawing) {
   const layer = drawing.layers[0];
   return drawing.layers.length === 1 && layer.id === "base" &&
     drawing.activeLayerId === "base" && layer.name === "طبقة الرسم" &&
-    layer.visible && layer.opacity === 1;
+    layer.visible && !layer.locked && layer.opacity === 1;
 }
 
 // Keep legacy drawings in their existing format until a layer-specific

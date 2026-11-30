@@ -106,3 +106,25 @@ describe("layer panel commands", () => {
     expect(() => applyLayerCommand(drawing, { type: "select", id: "missing" })).toThrow();
   });
 });
+
+describe("layer naming and locks", () => {
+  it("protects marks and deletion while allowing visibility and names to change", () => {
+    let drawing = addPaintLayer(fromFlatHistory([mark]), "top", "Details");
+    drawing = appendLayerMark(drawing, mark);
+    const original = drawing;
+    drawing = applyLayerCommand(drawing, { type: "update", id: "top", change: { locked: true, name: "تفاصيل" } });
+    expect(isLayeredDrawing(drawing)).toBe(true);
+    expect(drawing.layers[1].name).toBe("تفاصيل");
+    expect(() => appendLayerMark(drawing, clear)).toThrow();
+    expect(() => appendLayerMark(drawing, { ...mark, tool: "eraser" })).toThrow();
+    expect(() => appendLayerMark(drawing, { ...mark, tool: "fill" })).toThrow();
+    expect(() => appendLayerMark(drawing, mark)).toThrow();
+    expect(() => applyLayerCommand(drawing, { type: "remove", id: "top" })).toThrow();
+    drawing = updatePaintLayer(drawing, "top", { visible: false });
+    expect(drawing.layers[1].locked).toBe(true);
+    drawing = updatePaintLayer(drawing, "top", { visible: true, locked: false });
+    expect(appendLayerMark(drawing, mark).layers[1].marks).toHaveLength(2);
+    expect(original.layers[1].locked).toBeUndefined();
+    expect(isLayeredDrawing({ ...drawing, layers: [{ ...drawing.layers[0], locked: "false" }] })).toBe(false);
+  });
+});
