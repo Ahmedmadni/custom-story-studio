@@ -1,5 +1,6 @@
 import { isLayeredDrawing, MAX_PAINT_LAYERS, type LayeredDrawing, type PaintLayer } from "./layers";
 import { isMark, type Mark } from "./paint";
+import { timedAppend, type StrokeTiming } from "./progressive-stroke";
 import { SESSION_LIMITS, type RecordedFrame, type RecordingStopReason, type SessionTimeline } from "./session-timeline";
 
 export const MAX_SESSION_FILE_BYTES = 10 * 1024 * 1024;
@@ -8,6 +9,7 @@ interface EncodedFrame {
   atMs: number;
   activeLayerId: string;
   layers: EncodedLayer[];
+  stroke?: StrokeTiming;
 }
 const reasons: readonly RecordingStopReason[] = ["manual", "duration", "events", "memory"];
 const validSheet = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9_-]{1,100}$/i.test(id);
@@ -24,8 +26,9 @@ export function encodeSessionFile(sheetId: string, timeline: SessionTimeline): s
   if (!validSheet(sheetId) || !timeline.stopped) throw invalid();
   const marks: Mark[] = [];
   const indices = new Map<Mark, number>();
-  const frames = timeline.frames.map(({ atMs, drawing }): EncodedFrame => ({
+  const frames = timeline.frames.map(({ atMs, drawing, stroke }): EncodedFrame => ({
     atMs, activeLayerId: drawing.activeLayerId,
+    ...(stroke ? { stroke } : {}),
     layers: drawing.layers.map(layer => ({
       ...layer,
       marks: layer.marks.map(mark => {
@@ -65,6 +68,7 @@ export function decodeSessionFile(raw: string, expectedSheetId: string): Session
   const marks = value.marks as Mark[];
   let previous = 0;
   let markReferences = 0;
+  let sampleCount = 0;
   const frames: RecordedFrame[] = [];
   for (const item of value.frames) {
     if (!item || typeof item !== "object") throw invalid();
@@ -86,7 +90,13 @@ export function decodeSessionFile(raw: string, expectedSheetId: string): Session
     }
     const drawing = { version: 2, activeLayerId: frame.activeLayerId, layers } as LayeredDrawing;
     if (!isLayeredDrawing({ ...drawing, layers: layers.map(layer => ({ ...layer, marks: [] })) })) throw invalid();
-    frames.push({ atMs: frame.atMs, drawing });
+    if (frame.stroke !== undefined) {
+      const prior = frames.at(-1);
+      if (!prior || !timedAppend(prior.drawing, drawing, frame.stroke, prior.atMs, frame.atMs)) throw invalid();
+      sampleCount += frame.stroke.sampleTimes.length;
+      if (sampleCount > SESSION_LIMITS.strokeSamples) throw invalid();
+    }
+    frames.push({ atMs: frame.atMs, drawing, ...(frame.stroke ? { stroke: frame.stroke } : {}) });
     previous = frame.atMs;
   }
   return { startedAt: 0, frames, markReferences, durationMs: value.durationMs, stopped: value.stopped as RecordingStopReason };
