@@ -324,6 +324,39 @@ try {
   assert.deepEqual((await record()).layers.slice(0,2), beforeFillRecord.layers);
   await page.screenshot({ path: join(artifacts, "layer-isolation.png"), fullPage: true });
   console.log("Layer fill, eraser, clear and undo/redo passed with exact composite pixel comparisons.");
+  await layerButton.click();
+  await panel.getByRole("button", { name: "طبقة الرسم", exact: true }).click();
+  await panel.getByRole("button", { name: "إعادة تسمية الطبقة المحددة", exact: true }).click();
+  await panel.getByRole("textbox", { name: "اسم الطبقة الجديد", exact: true }).fill("الخلفية");
+  await panel.getByRole("button", { name: "حفظ الاسم", exact: true }).click();
+  await panel.getByRole("button", { name: "قفل الطبقة المحددة", exact: true }).click();
+  await page.waitForFunction(key => {
+    const record = JSON.parse(localStorage.getItem(key));
+    return record.layers[0].name === "الخلفية" && record.layers[0].locked === true;
+  }, storageKey);
+  assert.equal(await panel.getByRole("button", { name: "حذف الخلفية", exact: true }).isDisabled(), true);
+  await closeLayers.click();
+  await panel.waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("button", { name: "مسح الألوان", exact: true }).isDisabled(), true);
+  const lockedRecord = await record();
+  const lockedPixels = await pixelSnapshot();
+  await page.getByRole("button", { name: "فرشاة ناعمة", exact: true }).click();
+  await draw();
+  assert.deepEqual(await record(), lockedRecord);
+  assert.equal(await pixelSnapshot(), lockedPixels);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await ready();
+  await layerButton.click();
+  assert.equal(await panel.getByRole("button", { name: "الخلفية", exact: true }).getAttribute("aria-pressed"), "true");
+  await panel.getByRole("button", { name: "فتح قفل الطبقة المحددة", exact: true }).click();
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).layers[0].locked === false, storageKey);
+  await closeLayers.click();
+  await panel.waitFor({ state: "hidden" });
+  await draw();
+  await page.waitForFunction(({ key, length }) => JSON.parse(localStorage.getItem(key)).layers[0].marks.length === length + 1,
+    { key: storageKey, length: lockedRecord.layers[0].marks.length });
+  console.log("Layer name and lock survive reload; drawing is blocked while locked and restored after unlocking.");
+
   await download(page.getByRole("button", { name: "صورة PNG" }), "layered-drawing.png", [137, 80, 78, 71]);
   await page.goto(base + "/games/drawing?mine=true", { waitUntil: "domcontentloaded" });
   await page.locator(".studio-free-card").scrollIntoViewIfNeeded();
