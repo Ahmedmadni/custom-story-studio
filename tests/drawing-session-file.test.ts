@@ -38,18 +38,19 @@ describe("portable session recording", () => {
 
   it("rejects invalid version, strokes, references, layer metadata and times", () => {
     const raw = encodeSessionFile("blank", recording());
+    type MutableFile = { version: unknown; durationMs: unknown; stopped: unknown; marks: { points: unknown }[]; frames: { atMs: unknown; activeLayerId: unknown; layers: { marks: unknown; locked: unknown }[] }[] };
     const mutations = [
-      (v: any) => { v.version = 2; },
-      (v: any) => { v.marks[0].points = [[900, 0]]; },
-      (v: any) => { v.frames[0].layers[0].marks = [-1]; },
-      (v: any) => { v.frames[0].layers[0].marks = [2]; },
-      (v: any) => { v.frames[0].layers[0].marks = [0.5]; },
-      (v: any) => { v.frames[0].layers[0].locked = "true"; },
-      (v: any) => { v.frames[1].activeLayerId = "unknown"; },
-      (v: any) => { v.frames[0].atMs = 1; },
-      (v: any) => { v.frames[2].atMs = 1; },
-      (v: any) => { v.durationMs = SESSION_LIMITS.durationMs + 1; },
-      (v: any) => { v.stopped = null; },
+      (v: MutableFile) => { v.version = 2; },
+      (v: MutableFile) => { v.marks[0].points = [[900, 0]]; },
+      (v: MutableFile) => { v.frames[0].layers[0].marks = [-1]; },
+      (v: MutableFile) => { v.frames[0].layers[0].marks = [2]; },
+      (v: MutableFile) => { v.frames[0].layers[0].marks = [0.5]; },
+      (v: MutableFile) => { v.frames[0].layers[0].locked = "true"; },
+      (v: MutableFile) => { v.frames[1].activeLayerId = "unknown"; },
+      (v: MutableFile) => { v.frames[0].atMs = 1; },
+      (v: MutableFile) => { v.frames[2].atMs = 1; },
+      (v: MutableFile) => { v.durationMs = SESSION_LIMITS.durationMs + 1; },
+      (v: MutableFile) => { v.stopped = null; },
     ];
     for (const mutate of mutations) {
       const data = JSON.parse(raw);
