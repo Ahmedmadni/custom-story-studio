@@ -1249,3 +1249,37 @@
   .desk-layer-row { flex-wrap: wrap; }
   .desk-layer-row .desk-layer-select { flex-basis: 100%; }
 }
+
+.desk-replay-dialog {
+  max-width: min(94vw, 34rem);
+  max-height: 94dvh;
+  overflow-y: auto;
+  padding: 1rem;
+  border-radius: 1rem;
+}
+.desk-replay { display: grid; gap: .6rem; min-width: 0; }
+.desk-replay h2 { padding-inline-start: 2rem; }
+.desk-replay-paper {
+  position: relative;
+  width: min(100%, 39dvh);
+  aspect-ratio: 3 / 4;
+  margin-inline: auto;
+  background: white;
+  overflow: hidden;
+  border-radius: .35rem;
+  box-shadow: 0 1px 6px #0002;
+}
+.desk-replay-paper canvas, .desk-replay-paper img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill;
+}
+.desk-replay-paper img { mix-blend-mode: multiply; pointer-events: none; }
+.desk-replay-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.desk-replay-controls button, .desk-replay-controls select, .desk-replay-close {
+  min-height: 44px; padding: .3rem .65rem; border: 1px solid var(--border);
+  border-radius: .65rem; background: var(--background);
+}
+.desk-replay-controls button { display: inline-flex; gap: .3rem; align-items: center; }
+.desk-replay-controls label { display: inline-flex; align-items: center; gap: .3rem; }
+.desk-replay-seek { display: grid; gap: .2rem; font-size: .85rem; }
+.desk-replay-seek input { width: 100%; min-height: 44px; accent-color: var(--primary); }
+.desk-replay-close { font-weight: 700; }
