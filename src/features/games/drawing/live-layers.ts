@@ -2,12 +2,12 @@ import { applyMark, PAPER, PAPER_HEIGHT, replay, type Mark } from "./paint";
 import type { LayeredDrawing } from "./layers";
 
 /** Cache committed layer rasters by immutable mark-array identity. */
-export function createLiveLayerRenderer() {
+export function createLiveLayerRenderer(createCanvas: () => HTMLCanvasElement = () => document.createElement("canvas")) {
   const cached = new Map<string, { marks: Mark[]; canvas: HTMLCanvasElement }>();
   let lastOutline: Uint8Array | undefined;
   let scratch: HTMLCanvasElement | undefined;
   function makeCanvas() {
-    const canvas = document.createElement("canvas");
+    const canvas = createCanvas();
     canvas.width = PAPER;
     canvas.height = PAPER_HEIGHT;
     return canvas;
@@ -32,7 +32,19 @@ export function createLiveLayerRenderer() {
           let entry = cached.get(layer.id);
           if (!entry || entry.marks !== layer.marks) {
             const canvas = entry?.canvas ?? makeCanvas();
-            replay(canvas.getContext("2d", { willReadFrequently: true })!, outline, layer.marks);
+            const context = canvas.getContext("2d", { willReadFrequently: true })!;
+            // A committed append (including redo) can update the cached surface
+            // directly. Undo, replaced histories and changed outlines must replay.
+            // The document engine shares immutable completed mark references.
+            const previous = entry?.marks;
+            if (previous && previous.length < layer.marks.length &&
+                previous.every((mark, index) => mark === layer.marks[index])) {
+              for (let index = previous.length; index < layer.marks.length; index++) {
+                applyMark(context, outline, layer.marks[index]);
+              }
+            } else {
+              replay(context, outline, layer.marks);
+            }
             entry = { marks: layer.marks, canvas };
             cached.set(layer.id, entry);
           }
