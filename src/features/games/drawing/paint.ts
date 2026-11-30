@@ -22,6 +22,7 @@ export interface Mark {
   opacity?: number;
   pressures?: number[];
   curve?: "rounded-v1";
+  nibAngle?: number;
   tolerance?: number;
   fillMode?: "paint" | "erase";
 }
@@ -108,6 +109,9 @@ export function isMark(value: unknown): value is Mark {
         mark.opacity <= 1)) &&
     (mark.curve === undefined ||
       (mark.curve === "rounded-v1" && supportsRoundedStroke(mark.tool))) &&
+    (mark.nibAngle === undefined ||
+      (mark.tool === "calligraphy" && mark.curve === "rounded-v1" &&
+        Number.isInteger(mark.nibAngle) && mark.nibAngle >= 0 && mark.nibAngle <= 90)) &&
     (mark.tolerance === undefined ||
       (mark.tool === "fill" &&
         Number.isInteger(mark.tolerance) &&
@@ -380,7 +384,7 @@ export function smoothStroke(ctx: CanvasRenderingContext2D, mark: Mark) {
     // Draw the entire nib sweep in its own coordinate system. The inverse
     // transform keeps the stroke in paper coordinates while shaping the nib.
     // A single pass avoids repeated alpha buildup at overlapping segments.
-    const angle = -Math.PI / 5;
+    const angle = mark.nibAngle === undefined ? -Math.PI / 5 : -mark.nibAngle * Math.PI / 180;
     const aspect = 0.24;
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
