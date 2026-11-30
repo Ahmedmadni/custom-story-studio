@@ -62,6 +62,7 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ArtworkReplayPlayer } from "./ArtworkReplayPlayer";
 import { createArtworkReplay } from "./artwork-replay";
 import { createSessionPlayback, type PlaybackSource } from "./playback-source";
+import { encodeSessionFile, decodeSessionFile, MAX_SESSION_FILE_BYTES } from "./session-file";
 import { startSessionTimeline, recordSessionFrame, stopSessionTimeline, SESSION_LIMITS, type SessionTimeline } from "./session-timeline";
 import { appendLayerMark, applyLayerCommand, fromFlatHistory, type LayerCommand } from "./layers";
 import { createLayerHistory, commitLayerHistory, selectHistoryLayer, stepLayerHistory, MAX_LAYER_HISTORY, type LayerHistory } from "./layer-history";
@@ -118,6 +119,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const sessionRef = useRef<SessionTimeline | null>(null);
   const [session, setSession] = useState<SessionTimeline | null>(null);
   const [sessionError, setSessionError] = useState("");
+  const [sessionNotice, setSessionNotice] = useState("");
+  const [sessionFileSaved, setSessionFileSaved] = useState(false);
+  const [sessionImporting, setSessionImporting] = useState(false);
+  const sessionInput = useRef<HTMLInputElement>(null);
+  const sessionImportToken = useRef<object | null>(null);
   const recording = !!session && !session.stopped;
   const replayTrigger = useRef<HTMLButtonElement>(null);
   const savedSnapshot = useRef<{ key: string; raw: string | null } | null>(null);
@@ -148,14 +154,14 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const [saveWarning, setSaveWarning] = useState("");
   const [unsaved, setUnsaved] = useState(false);
   useEffect(() => {
-    if (!unsaved) return;
+    if (!unsaved && !(session && session.frames.length > 1 && !sessionFileSaved)) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
+  }, [unsaved, session, sessionFileSaved]);
   const [zoom, setZoom] = useState(1);
 
   useLayoutEffect(() => {
@@ -305,6 +311,10 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     sessionRef.current = null;
     setSession(null);
     setSessionError("");
+    setSessionNotice("");
+    setSessionFileSaved(false);
+    setSessionImporting(false);
+    sessionImportToken.current = null;
     art.current = null;
     layerRenderer.reset();
     setSaveWarning("");
@@ -346,6 +356,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     void init();
     return () => {
       gone = true;
+      sessionImportToken.current = null;
       previewFrames.cancel();
       active.current = null;
       previewCanvas.current?.getContext("2d")?.clearRect(0, 0, PAPER, PAPER_HEIGHT);
@@ -739,12 +750,14 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [load, step, replaySnapshot]);
   function beginSession() {
-    if (active.current || pendingTouch.current || load !== "ready" || sessionRef.current) return;
+    if (active.current || pendingTouch.current || load !== "ready" || sessionRef.current || sessionImportToken.current) return;
     try {
       const next = startSessionTimeline(layerHistory.current?.present ?? history.current.done, performance.now());
       sessionRef.current = next;
       setSession(next);
       setSessionError("");
+      setSessionNotice("");
+      setSessionFileSaved(false);
     } catch {
       setSessionError("تعذّر بدء التسجيل؛ الرسمة كبيرة جدًا. يمكنك استخدام عرض مراحل الرسم.");
     }
@@ -755,6 +768,47 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     const next = stopSessionTimeline(current, performance.now());
     sessionRef.current = next;
     setSession(next);
+  }
+  function saveSessionFile() {
+    const current = sessionRef.current;
+    if (!current?.stopped) return;
+    try {
+      const raw = encodeSessionFile(id, current);
+      const url = URL.createObjectURL(new Blob([raw], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "كيدزي-" + id + ".kidzy-session.json";
+      try { link.click(); } finally { window.setTimeout(() => URL.revokeObjectURL(url), 15000); }
+      setSessionFileSaved(true);
+      setSessionError("");
+      setSessionNotice("تم طلب تنزيل ملف التسجيل. احتفظ به لإعادة فتحه لاحقًا.");
+    } catch {
+      setSessionError("تعذّر إنشاء ملف التسجيل أو تجاوز حجمه الحد. يمكنك تصدير الفيديو بدلًا منه.");
+    }
+  }
+  async function importSessionFile(file: File) {
+    if (sessionRef.current || sessionImportToken.current || load !== "ready") return;
+    const token = {};
+    sessionImportToken.current = token;
+    setSessionImporting(true);
+    setSessionError("");
+    setSessionNotice("");
+    try {
+      if (file.size > MAX_SESSION_FILE_BYTES) throw new Error("File too large");
+      const imported = decodeSessionFile(await file.text(), id);
+      if (sessionImportToken.current !== token || sessionRef.current) return;
+      sessionRef.current = imported;
+      setSession(imported);
+      setSessionFileSaved(true);
+      setSessionNotice("تم فتح التسجيل للعرض فقط؛ لم تتغير الرسمة الحالية.");
+    } catch {
+      if (sessionImportToken.current === token) setSessionError("تعذّر فتح التسجيل. اختر ملفًا صالحًا لهذه الورقة لا يتجاوز 10 ميبي بايت.");
+    } finally {
+      if (sessionImportToken.current === token) {
+        sessionImportToken.current = null;
+        setSessionImporting(false);
+      }
+    }
   }
   function viewSession() {
     const current = sessionRef.current;
@@ -1136,14 +1190,21 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       </div>
       <div className="rack-foot">
         <div className="desk-session" role="group" aria-label="تسجيل جلسة الرسم">
-          {!session ? <button type="button" disabled={load !== "ready"} onClick={beginSession}><Circle size={17} /> بدء تسجيل الرسم</button> : recording ? (
+          {!session ? <>
+            <button type="button" disabled={load !== "ready" || sessionImporting} onClick={beginSession}><Circle size={17} /> بدء تسجيل الرسم</button>
+            <button type="button" disabled={load !== "ready" || sessionImporting} onClick={() => sessionInput.current?.click()}>استيراد تسجيل</button>
+            <input ref={sessionInput} type="file" accept=".json,application/json" aria-label="ملف تسجيل الرسم" hidden
+              onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importSessionFile(file); }} />
+          </> : recording ? (
             <><button type="button" onClick={endSession}><Square size={17} /> إيقاف التسجيل</button><span role="status">جارٍ تسجيل التعديلات · {session.frames.length - 1} تعديل</span></>
           ) : (
             <><button type="button" disabled={session.frames.length < 2} onClick={viewSession}>مشاهدة التسجيل</button>
-            <button type="button" onClick={() => { if (window.confirm("حذف تسجيل الجلسة من الذاكرة؟ لن تتغير الرسمة.")) { sessionRef.current = null; setSession(null); setSessionError(""); } }}>حذف التسجيل</button>
+            <button type="button" onClick={saveSessionFile}>حفظ ملف التسجيل</button>
+            <button type="button" onClick={() => { if (window.confirm("حذف تسجيل الجلسة من الذاكرة؟ لن تتغير الرسمة.")) { sessionRef.current = null; setSession(null); setSessionError(""); setSessionNotice(""); setSessionFileSaved(false); } }}>حذف التسجيل</button>
             <span role="status">{session.stopped === "manual" ? "انتهى التسجيل." : "توقف التسجيل تلقائيًا عند بلوغ الحد."} {session.frames.length - 1} تعديل</span></>
           )}
-          <small>التسجيل مؤقت لهذه الصفحة فقط؛ احفظ الفيديو قبل المغادرة. الحد 5 دقائق أو 299 تعديلًا.</small>
+          <small>التسجيل مؤقت لهذه الصفحة؛ احفظ ملف التسجيل أو الفيديو قبل المغادرة. الحد 5 دقائق أو 299 تعديلًا.</small>
+          {sessionNotice && <p role="status">{sessionNotice}</p>}
           {sessionError && <p role="alert">{sessionError}</p>}
         </div>
         <div className="desk-clear">
