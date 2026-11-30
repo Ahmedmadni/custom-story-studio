@@ -163,6 +163,52 @@ try {
   await page.getByRole("slider", { name: "سُمك القلم أو الفرشاة" }).waitFor();
   await page.getByRole("button", { name: "إغلاق الإعدادات" }).click();
   await verifyTouchAndPen();
+
+  // A new setting must affect future marks only, including after a reload.
+  const calligraphy = page.getByRole("button", { name: "خط عربي", exact: true });
+  const settings = page.getByRole("button", { name: "إعدادات الأداة", exact: true });
+  const closeSettings = page.getByRole("button", { name: "إغلاق الإعدادات", exact: true });
+  const nib = page.getByRole("slider", { name: "زاوية سن قلم الخط العربي" });
+  await calligraphy.click();
+  await settings.click();
+  await nib.fill("0");
+  await closeSettings.click();
+  await nib.waitFor({ state: "hidden" });
+  await draw();
+  await waitCount(2);
+
+  await settings.click();
+  await nib.fill("90");
+  await closeSettings.click();
+  await nib.waitFor({ state: "hidden" });
+  await draw();
+  await waitCount(3);
+  const getNibMarks = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || "[]")
+    .filter((mark) => mark.tool === "calligraphy")
+    .map((mark) => ({ angle: mark.nibAngle, curve: mark.curve })), storageKey);
+  const expectedNibMarks = [
+    { angle: 0, curve: "rounded-v1" },
+    { angle: 90, curve: "rounded-v1" },
+  ];
+  assert.deepEqual(await getNibMarks(), expectedNibMarks);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await ready();
+  await page.waitForFunction(() => document.querySelector('.pen-rack button[aria-pressed="true"]')?.textContent?.trim() === "خط عربي");
+  await settings.click();
+  await nib.waitFor({ state: "visible" });
+  assert.equal(await nib.inputValue(), "90", "Nib setting must survive reload");
+  await page.screenshot({ path: join(artifacts, "calligraphy-nib-settings.png"), fullPage: true });
+  await page.getByRole("button", { name: "استعادة إعدادات هذه الأداة" }).click();
+  assert.equal(await nib.inputValue(), "36");
+  assert.deepEqual(await getNibMarks(), expectedNibMarks, "Resetting the tool must not rewrite stored marks");
+  await closeSettings.click();
+  await nib.waitFor({ state: "hidden" });
+  await undo.click();
+  await waitCount(2);
+  await undo.click();
+  await waitCount(1);
+  await page.getByRole("button", { name: "فرشاة ناعمة", exact: true }).click();
+  console.log("Calligraphy nib angles, per-mark preservation, reload and tool reset passed.");
   await page.screenshot({ path: join(artifacts, "tablet-landscape.png"), fullPage: true });
   await download(page.getByRole("button", { name: "صورة PNG" }), "drawing.png", [137, 80, 78, 71]);
   await download(page.getByRole("button", { name: "PDF للطباعة" }), "drawing.pdf", [37, 80, 68, 70]);
