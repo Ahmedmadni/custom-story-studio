@@ -158,7 +158,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const canClear = marks.length > lastClear + 1;
   const setting =
     tool in DEFAULT_TOOL_SETTINGS ? toolSettings[tool as PaintTool] : toolSettings.brush;
-  const { size, opacity } = setting;
+  const { size, opacity, nibAngle = 36 } = setting;
 
   function chooseTool(next: DeskTool) {
     if (next === tool && next in DEFAULT_TOOL_SETTINGS) setSettingsOpen(true);
@@ -243,6 +243,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       size,
       opacity: opacity / 100,
       ...(supportsRoundedStroke(tool) ? { curve: "rounded-v1" } : {}),
+      ...(tool === "calligraphy" ? { nibAngle } : {}),
       points: Array.from(
         { length: 41 },
         (_, i) => [24 + i * 5.3, 38 + 12 * Math.sin((i * Math.PI) / 16)] as Point,
@@ -269,7 +270,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       if (usesWholeStroke(mark)) smoothStroke(ctx, mark);
       else mark.points.slice(1).forEach((end, i) => segment(ctx, mark, mark.points[i], end));
     }
-  }, [tool, color, size, opacity, fillMode, toolPreview]);
+  }, [tool, color, size, opacity, nibAngle, fillMode, toolPreview]);
 
   useEffect(() => {
     let gone = false;
@@ -407,6 +408,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       points: [at],
       ...(selected === "fill" ? { tolerance: fillTolerance, fillMode } : {}),
       ...(supportsRoundedStroke(selected) ? { curve: "rounded-v1" } : {}),
+      ...(selected === "calligraphy" ? { nibAngle } : {}),
       ...(e.pointerType === "pen" ? { pressures: [stylusSamplePressure(e.pressure, 0.5)] } : {}),
     };
     const ctx = e.currentTarget.getContext("2d")!;
@@ -838,6 +840,21 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
                     value={opacity}
                     aria-label="عتامة الفرشاة"
                     onChange={(e) => updateToolSetting({ opacity: Number(e.target.value) })}
+                  />
+                </fieldset>
+              )}
+              {tool === "calligraphy" && (
+                <fieldset>
+                  <legend>زاوية سن القلم: {nibAngle}°</legend>
+                  <input
+                    className="desk-range"
+                    type="range"
+                    min="0"
+                    max="90"
+                    step="1"
+                    value={nibAngle}
+                    aria-label="زاوية سن قلم الخط العربي"
+                    onChange={(e) => updateToolSetting({ nibAngle: Number(e.target.value) })}
                   />
                 </fieldset>
               )}
