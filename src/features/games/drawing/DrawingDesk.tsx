@@ -365,7 +365,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     }
     try {
       const lastSaved = localStorage.getItem(lastSavedDrawingKey);
-      if (layers ? snapshot.raw !== null : hasPaintAfterClear(done)) {
+      if (layers ? savedSnapshot.current?.raw != null : hasPaintAfterClear(done)) {
         if (lastSaved !== id) localStorage.setItem(lastSavedDrawingKey, id);
       } else if (lastSaved === id) localStorage.removeItem(lastSavedDrawingKey);
     } catch {
@@ -633,11 +633,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     record(drag.mark);
   }
   function clearArtwork() {
-    if (active.current || !canClear) return;
+    if (active.current || pendingTouch.current || !canClear) return;
     if (!layerHistory.current) canvas.current!.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
     record({ tool: "clear", color: "#ffffff", size: 1, points: [[0, 0]] });
     setConfirmClear(false);
-    setMessage("مُسحت الألوان. يمكنك التراجع لاستعادتها.");
+    setMessage(layerHistory.current ? "مُسحت ألوان الطبقة. يمكنك التراجع لاستعادتها." : "مُسحت الألوان. يمكنك التراجع لاستعادتها.");
   }
   const step = useCallback(
     (back: boolean) => {
