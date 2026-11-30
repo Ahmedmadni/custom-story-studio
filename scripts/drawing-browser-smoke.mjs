@@ -467,6 +467,15 @@ try {
   assert.equal(portable.app, "kidzy-drawing-session");
   assert.equal(portable.sheetId, "blank");
   assert.equal(portable.frames.length, 4);
+  const sampledStroke = portable.frames[1].stroke;
+  assert.ok(sampledStroke, "A committed recorded pointer stroke must include its timing");
+  const sampledLayer = portable.frames[1].layers.find(layer => layer.id === sampledStroke.layerId);
+  const sampledMark = portable.marks[sampledLayer.marks.at(-1)];
+  assert.equal(sampledStroke.sampleTimes.length, sampledMark.points.length);
+  assert.ok(sampledStroke.sampleTimes.every((time, index, times) =>
+    time >= (index ? times[index - 1] : 0) && time <= portable.frames[1].atMs));
+  assert.equal(portable.frames[2].stroke, undefined, "Undo must not be recorded as a progressive stroke");
+  assert.equal(portable.frames[3].stroke, undefined, "Redo must remain a committed edit");
   assert.ok(portable.frames[3].atMs >= portable.frames[1].atMs);
   page.once("dialog", dialog => dialog.accept());
   await sessionControls.getByRole("button", { name: "حذف التسجيل", exact: true }).click();
