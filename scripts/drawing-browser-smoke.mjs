@@ -545,6 +545,39 @@ try {
   assert.equal(await pixelSnapshot(), sessionDrawn);
   assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), sessionSaved);
   console.log("Progressive playback: partial pixels, paused frame, final seek and original drawing isolation passed.");
+  const sessionTrigger = sessionControls.getByRole("button", { name: "مشاهدة التسجيل", exact: true });
+  await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "مشاهدة التسجيل");
+  const originalViewport = page.viewportSize();
+  for (const size of [{ width: 320, height: 568 }, { width: 844, height: 390 }, { width: 1024, height: 768 }]) {
+    await page.setViewportSize(size);
+    await sessionTrigger.click();
+    await sessionSlider.waitFor({ state: "visible" });
+    const geometry = await sessionDialog.evaluate(element => {
+      const paper = element.querySelector(".desk-replay-paper").getBoundingClientRect();
+      const side = element.querySelector(".desk-replay-side").getBoundingClientRect();
+      const dialog = element.getBoundingClientRect();
+      return { paper: { x: paper.x, y: paper.y, width: paper.width, height: paper.height },
+        side: { x: side.x, y: side.y, width: side.width },
+        dialog: { left: dialog.left, right: dialog.right, top: dialog.top, bottom: dialog.bottom },
+        overflow: element.scrollWidth - element.clientWidth,
+        landscape: matchMedia("(orientation: landscape) and (min-width: 640px)").matches };
+    });
+    assert.ok(geometry.overflow <= 2, JSON.stringify(geometry));
+    assert.ok(geometry.paper.width > 100 && geometry.paper.height > 100);
+    assert.ok(geometry.dialog.left >= -1 && geometry.dialog.right <= size.width + 1);
+    assert.ok(geometry.dialog.top >= -1 && geometry.dialog.bottom <= size.height + 1);
+    if (geometry.landscape) {
+      assert.ok(Math.abs(geometry.paper.y - geometry.side.y) < 3, JSON.stringify(geometry));
+      assert.ok(geometry.paper.x >= geometry.side.x + geometry.side.width - 1 ||
+        geometry.side.x >= geometry.paper.x + geometry.paper.width - 1, JSON.stringify(geometry));
+    } else assert.ok(geometry.side.y >= geometry.paper.y + geometry.paper.height - 1);
+    await sessionDialog.getByRole("button", { name: "العودة إلى المرسم" }).click();
+    await sessionDialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.textContent?.trim() === "مشاهدة التسجيل");
+  }
+  await page.setViewportSize(originalViewport);
+  console.log("Replay responsive layout and focus restoration passed for phone, landscape phone and tablet.");
+
 
 
 
