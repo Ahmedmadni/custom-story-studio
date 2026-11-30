@@ -193,6 +193,12 @@ describe("drawing studio", () => {
     expect(settings.watercolor).toEqual({ size: 30, opacity: 65 });
     expect(savedToolSettings([]).oil).toEqual(DEFAULT_TOOL_SETTINGS.oil);
     expect(settings.brush).not.toBe(DEFAULT_TOOL_SETTINGS.brush);
+    expect(savedToolSettings({ calligraphy: { nibAngle: 0 } }).calligraphy.nibAngle).toBe(0);
+    expect(savedToolSettings({ calligraphy: { nibAngle: 90 } }).calligraphy.nibAngle).toBe(90);
+    for (const nibAngle of [-1, 91, 12.5, "45", NaN]) {
+      expect(savedToolSettings({ calligraphy: { nibAngle } }).calligraphy.nibAngle).toBe(36);
+    }
+    expect(savedToolSettings({ brush: { nibAngle: 45 } }).brush.nibAngle).toBeUndefined();
   });
   it("converts palette colors and preserves the chosen color among ordered shades", () => {
     expect(colorToHsl("#ff0000")).toEqual({ hue: 0, saturation: 100, lightness: 50 });
