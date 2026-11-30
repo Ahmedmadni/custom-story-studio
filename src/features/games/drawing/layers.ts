@@ -5,6 +5,7 @@ export interface PaintLayer {
   id: string;
   name: string;
   visible: boolean;
+  locked?: boolean;
   opacity: number;
   marks: Mark[];
 }
@@ -26,7 +27,7 @@ export function isLayeredDrawing(value: unknown): value is LayeredDrawing {
         typeof layer.id !== "string" || !/^[a-z0-9_-]{1,40}$/i.test(layer.id) ||
         ids.has(layer.id) || typeof layer.name !== "string" ||
         !layer.name.trim() || layer.name.length > 60 ||
-        typeof layer.visible !== "boolean" || typeof layer.opacity !== "number" ||
+        typeof layer.visible !== "boolean" || (layer.locked !== undefined && typeof layer.locked !== "boolean") || typeof layer.opacity !== "number" ||
         !Number.isFinite(layer.opacity) || layer.opacity < 0 || layer.opacity > 1 ||
         !Array.isArray(layer.marks) || !layer.marks.every(isMark)) return false;
     ids.add(layer.id);
@@ -55,7 +56,7 @@ export function addPaintLayer(drawing: LayeredDrawing, id: string, name: string)
 export function updatePaintLayer(
   drawing: LayeredDrawing,
   id: string,
-  change: Partial<Pick<PaintLayer, "name" | "visible" | "opacity">>,
+  change: Partial<Pick<PaintLayer, "name" | "visible" | "opacity" | "locked">>,
 ): LayeredDrawing {
   if (!drawing.layers.some((layer) => layer.id === id)) throw new Error("Unknown drawing layer");
   const next = {
@@ -65,6 +66,7 @@ export function updatePaintLayer(
       name: change.name ?? layer.name,
       visible: change.visible ?? layer.visible,
       opacity: change.opacity ?? layer.opacity,
+      ...(change.locked !== undefined ? { locked: change.locked } : {}),
     } : layer),
   };
   if (!isLayeredDrawing(next)) throw new Error("Invalid layer settings");
@@ -83,7 +85,7 @@ export function movePaintLayer(drawing: LayeredDrawing, id: string, to: number):
 
 export function appendLayerMark(drawing: LayeredDrawing, mark: Mark): LayeredDrawing {
   const active = drawing.layers.find((layer) => layer.id === drawing.activeLayerId);
-  if (!active?.visible || !isMark(mark)) throw new Error("Cannot paint on this layer");
+  if (!active?.visible || active.locked || !isMark(mark)) throw new Error("Cannot paint on this layer");
   return {
     ...drawing,
     layers: drawing.layers.map((layer) => layer.id === active.id
@@ -124,7 +126,7 @@ export function renderPaintLayers(
 export type LayerCommand =
   | { type: "add"; id: string; name: string }
   | { type: "select"; id: string }
-  | { type: "update"; id: string; change: Partial<Pick<PaintLayer, "name" | "visible" | "opacity">> }
+  | { type: "update"; id: string; change: Partial<Pick<PaintLayer, "name" | "visible" | "opacity" | "locked">> }
   | { type: "move"; id: string; to: number }
   | { type: "remove"; id: string };
 
@@ -141,6 +143,7 @@ export function applyLayerCommand(drawing: LayeredDrawing, command: LayerCommand
       return index === command.to ? drawing : movePaintLayer(drawing, command.id, command.to);
     case "remove": {
       if (drawing.layers.length === 1) throw new Error("Cannot remove the final layer");
+      if (drawing.layers[index].locked) throw new Error("Cannot remove a locked layer");
       const layers = drawing.layers.filter((layer) => layer.id !== command.id);
       const activeLayerId = drawing.activeLayerId === command.id
         ? layers[Math.min(index, layers.length - 1)].id : drawing.activeLayerId;
