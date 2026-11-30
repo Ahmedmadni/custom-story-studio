@@ -177,6 +177,22 @@ describe("rounded brush corners", () => {
       expect(x * Math.cos(angle) - y * aspect * Math.sin(angle)).toBeCloseTo(expected[index][0]);
       expect(x * Math.sin(angle) + y * aspect * Math.cos(angle)).toBeCloseTo(expected[index][1]);
     });
+    for (const nibAngle of [0, 45, 90]) {
+      const adjusted = { ...modern, nibAngle };
+      expect(isMark(adjusted)).toBe(true);
+      transformed.length = 0;
+      smoothStroke(ctx, adjusted);
+      expect(angle).toBeCloseTo(-nibAngle * Math.PI / 180);
+      transformed.forEach(([x, y], index) => {
+        expect(x * Math.cos(angle) - y * aspect * Math.sin(angle)).toBeCloseTo(expected[index][0]);
+        expect(x * Math.sin(angle) + y * aspect * Math.cos(angle)).toBeCloseTo(expected[index][1]);
+      });
+    }
+    for (const nibAngle of [-1, 91, 45.5, NaN, Infinity, "45"]) {
+      expect(isMark({ ...modern, nibAngle })).toBe(false);
+    }
+    expect(isMark({ ...legacy, nibAngle: 45 })).toBe(false);
+    expect(isMark({ ...modern, tool: "brush", nibAngle: 45 })).toBe(false);
   });
 
   it("keeps legacy stroke paths unchanged and draws new corners in one pass", () => {
