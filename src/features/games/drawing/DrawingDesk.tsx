@@ -20,6 +20,7 @@ import {
   Undo2,
   ZoomIn,
   ZoomOut,
+  Layers,
 } from "lucide-react";
 import { PenRack } from "./PenRack";
 import { ColorPalette } from "./ColorPalette";
@@ -52,11 +53,16 @@ import {
   type Tool,
 } from "./paint";
 import { drawingStorageKey, hasPaintAfterClear, lastSavedDrawingKey } from "./progress";
-import { composeArtwork } from "./export-artwork";
+import { composeArtwork, composeLayeredArtwork } from "./export-artwork";
+import { LayerPanel } from "./LayerPanel";
+import { appendLayerMark, applyLayerCommand, fromFlatHistory, type LayerCommand } from "./layers";
+import { createLayerHistory, commitLayerHistory, selectHistoryLayer, stepLayerHistory, MAX_LAYER_HISTORY, type LayerHistory } from "./layer-history";
+import { persistLayeredDrawing, readLayeredSnapshot } from "./layer-storage";
+import { createLiveLayerRenderer } from "./live-layers";
 
 import { paperPoint } from "./pointer";
 import { createPreviewFrames } from "./preview-frames";
-import { DrawingStorageConflict, persistDrawing, readDrawingSnapshot } from "./drawing-storage";
+import { DrawingStorageConflict, persistDrawing } from "./drawing-storage";
 
 type DeskTool = Tool | "picker" | "pan";
 
@@ -97,6 +103,9 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const art = useRef<HTMLImageElement | null>(null);
   const boundary = useRef<Uint8Array>(new Uint8Array(0));
   const history = useRef<{ done: Mark[]; undone: Mark[] }>({ done: [], undone: [] });
+  const layerHistory = useRef<LayerHistory | null>(null);
+  const [layerRenderer] = useState(createLiveLayerRenderer);
+  const [layersOpen, setLayersOpen] = useState(false);
   const savedSnapshot = useRef<{ key: string; raw: string | null } | null>(null);
   const active = useRef<{ pointer: number; mark: Mark } | null>(null);
   const [previewFrames] = useState(() =>
@@ -147,7 +156,8 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const [recentColors, setRecentColors] = useState<string[]>([]);
   const [penOnly, setPenOnly] = useState(false);
   const storageKey = drawingStorageKey(id);
-  const marks = history.current.done;
+  const layered = layerHistory.current?.present;
+  const marks = layered ? layered.layers.find(layer => layer.id === layered.activeLayerId)!.marks : history.current.done;
   let lastClear = -1;
   for (let i = marks.length - 1; i >= 0; i--) {
     if (marks[i].tool === "clear") {
@@ -155,7 +165,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       break;
     }
   }
-  const canClear = marks.length > lastClear + 1;
+  const canClear = marks.length > lastClear + 1 && (!layered || layered.layers.find(layer => layer.id === layered.activeLayerId)!.visible);
   const setting =
     tool in DEFAULT_TOOL_SETTINGS ? toolSettings[tool as PaintTool] : toolSettings.brush;
   const { size, opacity, nibAngle = 36 } = setting;
@@ -275,6 +285,8 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   useEffect(() => {
     let gone = false;
     savedSnapshot.current = null;
+    layerHistory.current = null;
+    layerRenderer.reset();
     setSaveWarning("");
     setUnsaved(false);
     const ctx = canvas.current!.getContext("2d", { willReadFrequently: true })!;
@@ -294,14 +306,17 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         boundary.current = sealOutlineGaps(mask, PAPER, PAPER_HEIGHT);
         let done: Mark[] = [];
         try {
-          const snapshot = readDrawingSnapshot(localStorage, storageKey);
-          done = snapshot.marks;
+          const snapshot = readLayeredSnapshot(localStorage, storageKey);
+          if (snapshot.raw !== null && !Array.isArray(JSON.parse(snapshot.raw))) {
+            layerHistory.current = createLayerHistory(snapshot.drawing);
+          } else done = snapshot.drawing.layers[0].marks;
           savedSnapshot.current = { key: snapshot.key, raw: snapshot.raw };
         } catch {
           setSaveWarning("تعذّر قراءة الحفظ السابق. لن يُستبدل؛ يمكنك تنزيل لوحتك الجديدة.");
         }
         history.current = { done, undone: [] };
-        replay(ctx, boundary.current, done);
+        if (layerHistory.current) layerRenderer.render(ctx, boundary.current, layerHistory.current.present);
+        else replay(ctx, boundary.current, done);
         setCounts([done.length, 0]);
         setLoad("ready");
       } catch {
@@ -315,11 +330,17 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       active.current = null;
       previewCanvas.current?.getContext("2d")?.clearRect(0, 0, PAPER, PAPER_HEIGHT);
     };
-  }, [id, storageKey, attempt, previewFrames]);
+  }, [id, storageKey, attempt, previewFrames, layerRenderer]);
+
+  const redrawLayers = useCallback((draft?: Mark) => {
+    const current = layerHistory.current;
+    if (current && canvas.current) layerRenderer.render(canvas.current.getContext("2d")!, boundary.current, current.present, draft);
+  }, [layerRenderer]);
 
   const save = useCallback(() => {
     const { done, undone } = history.current;
-    setCounts([done.length, undone.length]);
+    const layers = layerHistory.current;
+    setCounts(layers ? [layers.past.length, layers.future.length] : [done.length, undone.length]);
     try {
       const snapshot = savedSnapshot.current;
       if (!snapshot || snapshot.key !== storageKey) {
@@ -327,7 +348,9 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         setUnsaved(true);
         return;
       }
-      snapshot.raw = persistDrawing(localStorage, storageKey, snapshot.raw, done);
+      snapshot.raw = layers
+        ? persistLayeredDrawing(localStorage, storageKey, snapshot.raw, layers.present)
+        : persistDrawing(localStorage, storageKey, snapshot.raw, done);
       setSaveWarning("");
       setUnsaved(false);
       setMessage("");
@@ -342,16 +365,38 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     }
     try {
       const lastSaved = localStorage.getItem(lastSavedDrawingKey);
-      if (hasPaintAfterClear(done)) {
+      if (layers ? snapshot.raw !== null : hasPaintAfterClear(done)) {
         if (lastSaved !== id) localStorage.setItem(lastSavedDrawingKey, id);
       } else if (lastSaved === id) localStorage.removeItem(lastSavedDrawingKey);
     } catch {
       // A full device may still save the drawing without the resume shortcut.
     }
   }, [id, storageKey]);
+  function changeLayer(command: LayerCommand) {
+    if (active.current || pendingTouch.current || load !== "ready") return;
+    const current = layerHistory.current;
+    const flat = history.current;
+    const base = current ?? {
+      present: fromFlatHistory(flat.done),
+      past: Array.from({ length: Math.min(flat.done.length, MAX_LAYER_HISTORY) }, (_, i) =>
+        fromFlatHistory(flat.done.slice(0, Math.max(0, flat.done.length - MAX_LAYER_HISTORY) + i))),
+      future: flat.undone.slice().reverse().slice(0, MAX_LAYER_HISTORY).map((_, i, all) => fromFlatHistory([...flat.done, ...all.slice(0, i + 1)])),
+    };
+    const next = command.type === "select" ? selectHistoryLayer(base, command.id) : commitLayerHistory(base, applyLayerCommand(base.present, command));
+    if (next === base) return;
+    layerHistory.current = next;
+    redrawLayers();
+    save();
+  }
   function record(mark: Mark) {
-    history.current.done.push(mark);
-    history.current.undone = [];
+    if (layerHistory.current) {
+      const current = layerHistory.current;
+      layerHistory.current = commitLayerHistory(current, appendLayerMark(current.present, mark));
+      redrawLayers();
+    } else {
+      history.current.done.push(mark);
+      history.current.undone = [];
+    }
     save();
     if (mark.tool !== "eraser" && mark.tool !== "clear" && mark.fillMode !== "erase") {
       setRecentColors((previous) => {
@@ -400,6 +445,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       }
       return;
     }
+    const currentLayers = layerHistory.current?.present;
+    if (currentLayers && !currentLayers.layers.find(layer => layer.id === currentLayers.activeLayerId)!.visible) {
+      setMessage("الطبقة المحددة مخفية. أظهرها أولًا.");
+      return;
+    }
     const mark: Mark = {
       tool: selected,
       color,
@@ -413,12 +463,19 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     };
     const ctx = e.currentTarget.getContext("2d")!;
     if (selected === "fill") {
-      if (fillArea(ctx, boundary.current, mark)) record(mark);
+      if (currentLayers) {
+        const scratch = document.createElement("canvas");
+        scratch.width = PAPER; scratch.height = PAPER_HEIGHT;
+        const isolated = scratch.getContext("2d", { willReadFrequently: true })!;
+        replay(isolated, boundary.current, currentLayers.layers.find(layer => layer.id === currentLayers.activeLayerId)!.marks);
+        if (fillArea(isolated, boundary.current, mark)) record(mark);
+      } else if (fillArea(ctx, boundary.current, mark)) record(mark);
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
     active.current = { pointer: e.pointerId, mark };
-    if (usesWholeStroke(mark)) {
+    if (currentLayers) redrawLayers(mark);
+    else if (usesWholeStroke(mark)) {
       smoothStroke(previewCanvas.current!.getContext("2d")!, mark);
     } else segment(ctx, mark, at, at, mark.pressures?.[0] ?? 1);
   }
@@ -439,7 +496,8 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     } else if (touches.current.size === 2) {
       if (active.current) {
         previewFrames.cancel();
-        replay(e.currentTarget.getContext("2d")!, boundary.current, history.current.done);
+        if (layerHistory.current) redrawLayers();
+        else replay(e.currentTarget.getContext("2d")!, boundary.current, history.current.done);
         previewCanvas.current!.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
         active.current = null;
       }
@@ -516,13 +574,15 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         drag.mark.pressures.push(current);
         pressure = (previous + current) / 2;
       }
-      if (!usesWholeStroke(drag.mark)) {
+      if (!layerHistory.current && !usesWholeStroke(drag.mark)) {
         segment(e.currentTarget.getContext("2d")!, drag.mark, prev, at, pressure);
       }
       changed = true;
     }
     if (!changed) return;
-    if (usesWholeStroke(drag.mark)) {
+    if (layerHistory.current) {
+      previewFrames.schedule(() => { if (active.current === drag) redrawLayers(drag.mark); });
+    } else if (usesWholeStroke(drag.mark)) {
       previewFrames.schedule(() => {
         if (active.current !== drag) return;
         const preview = previewCanvas.current?.getContext("2d");
@@ -556,11 +616,13 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       previewFrames.cancel();
       active.current = null;
       previewCanvas.current!.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
-      replay(e.currentTarget.getContext("2d")!, boundary.current, history.current.done);
+      if (layerHistory.current) redrawLayers();
+        else replay(e.currentTarget.getContext("2d")!, boundary.current, history.current.done);
       return;
     }
     move(e);
-    if (usesWholeStroke(drag.mark)) {
+    if (layerHistory.current) previewFrames.cancel();
+    else if (usesWholeStroke(drag.mark)) {
       // Commit the latest samples even when pointer-up precedes the next frame.
       previewFrames.flush();
       const preview = previewCanvas.current!;
@@ -572,14 +634,22 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   }
   function clearArtwork() {
     if (active.current || !canClear) return;
-    canvas.current!.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
+    if (!layerHistory.current) canvas.current!.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
     record({ tool: "clear", color: "#ffffff", size: 1, points: [[0, 0]] });
     setConfirmClear(false);
     setMessage("مُسحت الألوان. يمكنك التراجع لاستعادتها.");
   }
   const step = useCallback(
     (back: boolean) => {
-      if (active.current) return;
+      if (active.current || pendingTouch.current) return;
+      if (layerHistory.current) {
+        const next = stepLayerHistory(layerHistory.current, back);
+        if (next === layerHistory.current) return;
+        layerHistory.current = next;
+        redrawLayers();
+        save();
+        return;
+      }
       const { done, undone } = history.current;
       const mark = (back ? done : undone).pop();
       if (!mark) return;
@@ -591,7 +661,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       else applyMark(ctx, boundary.current, mark);
       save();
     },
-    [save],
+    [save, redrawLayers],
   );
   useEffect(() => {
     if (load !== "ready") return;
@@ -610,7 +680,8 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       const forward = (key === "z" && event.shiftKey) || (key === "y" && !event.shiftKey);
       if (!back && !forward) return;
       const { done, undone } = history.current;
-      if (!(back ? done : undone).length) return;
+      const layeredHistory = layerHistory.current;
+      if (!(layeredHistory ? (back ? layeredHistory.past : layeredHistory.future) : (back ? done : undone)).length) return;
       event.preventDefault();
       step(back);
     };
@@ -618,6 +689,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [load, step]);
   function composed() {
+    if (layerHistory.current) return composeLayeredArtwork(layerHistory.current.present, boundary.current, art.current);
     return composeArtwork(
       canvas.current!,
       boundary.current,
@@ -871,6 +943,15 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
               )}
             </PopoverContent>
           </Popover>
+          <Popover open={layersOpen} onOpenChange={setLayersOpen}>
+            <PopoverTrigger asChild>
+              <button type="button" aria-label="الطبقات" title="الطبقات" disabled={load !== "ready"}><Layers size={19} /></button>
+            </PopoverTrigger>
+            <PopoverContent className="desk-kit desk-flyout" collisionPadding={10} dir="rtl">
+              <LayerPanel drawing={layered ?? fromFlatHistory(history.current.done)} onCommand={changeLayer} disabled={load !== "ready"} />
+              <button type="button" aria-label="إغلاق الطبقات" onClick={() => setLayersOpen(false)}>إغلاق</button>
+            </PopoverContent>
+          </Popover>
           <button
             type="button"
             title="تعبئة"
@@ -969,7 +1050,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         <div className="desk-clear">
           {confirmClear ? (
             <div role="group" aria-label="تأكيد مسح اللوحة">
-              <span>تمسح الألوان من هذه الورقة؟ يمكنك التراجع بعدها.</span>
+              <span>{layered ? "تمسح ألوان الطبقة المحددة؟ يمكنك التراجع بعدها." : "تمسح الألوان من هذه الورقة؟ يمكنك التراجع بعدها."}</span>
               <button type="button" onClick={clearArtwork}>
                 امسح الألوان
               </button>
