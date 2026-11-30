@@ -4,12 +4,12 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 export const MAX_PINNED_COLORS = 24;
 
 export type PaintTool = Exclude<Tool, "fill" | "clear">;
-export type ToolSetting = { size: number; opacity: number };
+export type ToolSetting = { size: number; opacity: number; nibAngle?: number };
 export const DEFAULT_TOOL_SETTINGS: Record<PaintTool, ToolSetting> = {
   pencil: { size: 10, opacity: 85 },
   "colored-pencil": { size: 18, opacity: 100 },
   ink: { size: 12, opacity: 100 },
-  calligraphy: { size: 18, opacity: 100 },
+  calligraphy: { size: 18, opacity: 100, nibAngle: 36 },
   crayon: { size: 36, opacity: 100 },
   brush: { size: 24, opacity: 100 },
   oil: { size: 32, opacity: 100 },
@@ -36,6 +36,10 @@ export function savedToolSettings(value: unknown): Record<PaintTool, ToolSetting
         Number.isInteger(candidate.opacity) && candidate.opacity! >= 10 && candidate.opacity! <= 100
           ? candidate.opacity!
           : DEFAULT_TOOL_SETTINGS[tool].opacity,
+      ...(tool === "calligraphy" ? {
+        nibAngle: Number.isInteger(candidate.nibAngle) && candidate.nibAngle! >= 0 && candidate.nibAngle! <= 90
+          ? candidate.nibAngle! : 36,
+      } : {}),
     };
   }
   return result;
