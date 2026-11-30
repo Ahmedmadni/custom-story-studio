@@ -29,7 +29,7 @@ export interface Mark {
 export function supportsRoundedStroke(tool: Tool | undefined): boolean {
   return (
     tool === "marker" || tool === "watercolor" || tool === "ink" || tool === "pencil" ||
-    tool === "oil" || tool === "crayon" || tool === "colored-pencil" || tool === "brush"
+    tool === "oil" || tool === "crayon" || tool === "colored-pencil" || tool === "brush" || tool === "calligraphy"
   );
 }
 
@@ -376,6 +376,21 @@ export function smoothStroke(ctx: CanvasRenderingContext2D, mark: Mark) {
     path(mark.size, edge);
     path(mark.size * 0.86, middle);
     path(mark.size * 0.66, core);
+  } else if (mark.tool === "calligraphy") {
+    // Draw the entire nib sweep in its own coordinate system. The inverse
+    // transform keeps the stroke in paper coordinates while shaping the nib.
+    // A single pass avoids repeated alpha buildup at overlapping segments.
+    const angle = -Math.PI / 5;
+    const aspect = 0.24;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const nibPoints: Point[] = points.map(([x, y]) => [
+      x * cos + y * sin,
+      (y * cos - x * sin) / aspect,
+    ]);
+    ctx.rotate(angle);
+    ctx.scale(1, aspect);
+    path(mark.size, 1, nibPoints);
   } else if (mark.tool === "ink") path(Math.max(1, mark.size * 0.42), 1);
   else if (mark.tool === "pencil") path(Math.max(1, mark.size * 0.32), 0.72);
   else if (mark.tool === "colored-pencil") path(Math.max(1, mark.size * 0.48), 0.78);
