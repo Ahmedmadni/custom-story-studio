@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { FilePlus2 } from "lucide-react";
-import { isMark, PAPER, PAPER_HEIGHT, replay, sealOutlineGaps } from "./paint";
+import { PAPER, PAPER_HEIGHT, replay, sealOutlineGaps } from "./paint";
+import { parseDrawingRecord } from "./layer-storage";
+import { renderPaintLayers } from "./layers";
 import { hasPaintAfterClear } from "./progress";
 
 export async function renderSavedThumbnail(id: string, raw: string, signal: AbortSignal) {
-  const marks: unknown = JSON.parse(raw);
-  if (!Array.isArray(marks) || !marks.every(isMark) || !hasPaintAfterClear(marks)) return null;
+  const record = parseDrawingRecord(raw);
+  if (Array.isArray(record) && !hasPaintAfterClear(record)) return null;
   const paint = document.createElement("canvas");
   paint.width = PAPER;
   paint.height = PAPER_HEIGHT;
@@ -23,7 +25,9 @@ export async function renderSavedThumbnail(id: string, raw: string, signal: Abor
     for (let index = 0; index < mask.length; index++) mask[index] = Number(pixels[4 * index] < 192);
   }
   if (signal.aborted) return null;
-  replay(ctx, sealOutlineGaps(mask, PAPER, PAPER_HEIGHT), marks);
+  const outline = sealOutlineGaps(mask, PAPER, PAPER_HEIGHT);
+  if (Array.isArray(record)) replay(ctx, outline, record);
+  else renderPaintLayers(ctx, outline, record);
   const thumb = document.createElement("canvas");
   thumb.width = 180;
   thumb.height = 240;
