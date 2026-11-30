@@ -2,13 +2,11 @@ import { useRef, useState, type ChangeEvent } from "react";
 import { Download, Upload } from "lucide-react";
 import { sheets } from "./catalog";
 import {
-  createDrawingBackup,
   inspectDrawingRestore,
-  parseDrawingBackup,
   restoreDrawingBackup,
-  type DrawingBackup as BackupFile,
   type RestoreSnapshot,
 } from "./backup";
+import { createCompatibleBackup, parseCompatibleBackup, type CompatibleDrawingBackup as BackupFile } from "./layer-backup";
 
 const ids = ["blank", ...sheets.map((sheet) => sheet.id)];
 const maximumFileSize = 20 * 1024 * 1024;
@@ -23,7 +21,7 @@ export function DrawingBackup() {
 
   function exportDrawings() {
     try {
-      const backup = createDrawingBackup(localStorage, ids);
+      const backup = createCompatibleBackup(localStorage, ids);
       const count = Object.keys(backup.drawings).length;
       if (!count) {
         setMessage("ابدأ تلوين رسمة أولًا، ثم نزّل نسخة منها.");
@@ -59,7 +57,7 @@ export function DrawingBackup() {
       if (file.size > maximumFileSize) throw new Error("الملف كبير جدًا. الحد الأقصى ٢٠ ميجابايت.");
       const raw = await file.text();
       if (request !== selection.current) return;
-      const backup = parseDrawingBackup(raw, ids);
+      const backup = parseCompatibleBackup(raw, ids);
       const snapshot = inspectDrawingRestore(localStorage, backup);
       confirmed.current = snapshot;
       const conflicts = [...snapshot.values()].filter((value) => value !== null).length;
