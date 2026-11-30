@@ -1283,3 +1283,14 @@
 .desk-replay-seek { display: grid; gap: .2rem; font-size: .85rem; }
 .desk-replay-seek input { width: 100%; min-height: 44px; accent-color: var(--primary); }
 .desk-replay-close { font-weight: 700; }
+
+.desk-replay-export { display: grid; gap: .35rem; }
+.desk-replay-export button, .desk-replay-export a {
+  display: flex; align-items: center; justify-content: center; gap: .35rem;
+  min-height: 44px; border: 1px solid var(--border); border-radius: .65rem;
+  padding: .3rem .65rem; background: var(--background);
+}
+.desk-replay-export a { color: var(--primary); font-weight: 700; }
+.desk-replay-export button:disabled { opacity: .5; }
+.desk-replay-export progress { width: 100%; accent-color: var(--primary); }
+.desk-replay-export p, .desk-replay-note { font-size: .8rem; }
