@@ -4,7 +4,7 @@ import { DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { playbackDuration, playbackTimeAtPosition, type PlaybackSource } from "./playback-source";
 import { createPlaybackRenderer } from "./progressive-playback";
 import { PAPER, PAPER_HEIGHT } from "./paint";
-import { canExportReplayVideo, exportReplayVideo, replayVideoExtension } from "./replay-video";
+import { canExportReplayVideo, exportReplayVideo, replayVideoExtension, ReplayVideoSizeError } from "./replay-video";
 
 export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
   replay: PlaybackSource;
@@ -90,7 +90,10 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
     } catch (error) {
       if (exportController.current !== controller) return;
       setExportMessage(error instanceof DOMException && error.name === "AbortError"
-        ? "أُلغي التصدير. رسمة الأصل لم تتغير." : "تعذّر تصدير الفيديو على هذا الجهاز. جرّب متصفحًا آخر.");
+        ? "أُلغي التصدير. رسمة الأصل لم تتغير."
+        : error instanceof ReplayVideoSizeError
+          ? "بلغ الفيديو حد الحجم (96 ميبي بايت). جرّب سرعة أعلى أو احفظ ملف التسجيل. رسمة الأصل لم تتغير."
+          : "تعذّر تصدير الفيديو على هذا الجهاز. جرّب متصفحًا آخر.");
     } finally {
       if (exportController.current === controller) {
         exportController.current = null;
