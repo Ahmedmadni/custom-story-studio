@@ -671,6 +671,63 @@ try {
   }
   await page.setViewportSize(originalViewport);
   console.log("Replay responsive layout and focus restoration passed for phone, landscape phone and tablet.");
+  // Stress the maximum supported frame count and layer count, without
+  // touching the real editor history or relying on machine-specific FPS.
+  page.once("dialog", dialog => dialog.accept());
+  await sessionControls.getByRole("button", { name: "حذف التسجيل", exact: true }).click();
+  await fileInput.waitFor({ state: "attached" });
+  const stressMarks = [];
+  const stressLayers = Array.from({ length: 6 }, (_, i) => ({
+    id: i === 0 ? "base" : "stress-" + i, name: "Stress " + i,
+    visible: true, opacity: 1, marks: [],
+  }));
+  const stressFrames = [{ atMs: 0, activeLayerId: "base", layers: structuredClone(stressLayers) }];
+  const spot = i => [35 + (i % 20) * 42, 35 + Math.floor(i / 20) * 75];
+  for (let i = 0; i < 299; i++) {
+    const layer = stressLayers[i % 6];
+    stressMarks.push({ tool: "ink", color: "#123456", size: 12, points: [spot(i)] });
+    layer.marks.push(i);
+    stressFrames.push({ atMs: (i + 1) * 1000, activeLayerId: layer.id, layers: structuredClone(stressLayers) });
+  }
+  const stressFile = {
+    app: "kidzy-drawing-session", version: 1, sheetId: "blank",
+    durationMs: 300000, stopped: "duration", marks: stressMarks, frames: stressFrames,
+  };
+  const stressBytes = Buffer.from(JSON.stringify(stressFile));
+  assert.ok(stressBytes.length < 10 * 1024 * 1024);
+  const stressStarted = Date.now();
+  await fileInput.setInputFiles({ name: "stress.json", mimeType: "application/json", buffer: stressBytes });
+  await sessionTrigger.click();
+  await sessionSlider.waitFor({ state: "visible" });
+  assert.equal(await sessionSlider.getAttribute("max"), "299");
+  const replayCanvas = sessionDialog.locator("canvas");
+  async function checkStressFrame(position) {
+    await sessionSlider.fill(String(position));
+    const pixels = await replayCanvas.evaluate((element, points) => {
+      const ctx = element.getContext("2d");
+      return points.map(([x,y]) => ctx.getImageData(x,y,1,1).data[3]);
+    }, [spot(0), spot(149), spot(298)]);
+    assert.deepEqual(pixels.map(alpha => alpha > 0), [position > 0, position > 149, position > 298]);
+  }
+  await checkStressFrame(0);
+  await checkStressFrame(1);
+  await checkStressFrame(150);
+  await checkStressFrame(299);
+  const stressFinal = await replayCanvas.evaluate(element => element.toDataURL());
+  for (const position of [30, 298, 0, 200, 1, 299]) await checkStressFrame(position);
+  assert.equal(await replayCanvas.evaluate(element => element.toDataURL()), stressFinal);
+  await sessionDialog.getByRole("button", { name: "العودة إلى المرسم" }).click();
+  await sessionDialog.waitFor({ state: "hidden" });
+  await sessionTrigger.click();
+  await sessionSlider.waitFor({ state: "visible" });
+  await checkStressFrame(299);
+  assert.equal(await replayCanvas.evaluate(element => element.toDataURL()), stressFinal);
+  await sessionDialog.getByRole("button", { name: "العودة إلى المرسم" }).click();
+  await sessionDialog.waitFor({ state: "hidden" });
+  assert.equal(await pixelSnapshot(), sessionDrawn);
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), sessionSaved);
+  console.log("Stress replay: 6 layers, 299 edits, 300 frames, 5-minute timeline, repeated seek and reopen passed; CI elapsed ms:", Date.now() - stressStarted);
+
 
 
 
