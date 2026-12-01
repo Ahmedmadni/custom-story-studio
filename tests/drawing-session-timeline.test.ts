@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { startSessionTimeline, recordSessionFrame, stopSessionTimeline, sessionFrameAt, SESSION_LIMITS } from "../src/features/games/drawing/session-timeline";
+import { startSessionTimeline, recordSessionFrame, stopSessionTimeline, sessionFrameAt, withinSessionPointBudget, SESSION_LIMITS } from "../src/features/games/drawing/session-timeline";
 import { addPaintLayer, appendLayerMark, fromFlatHistory, updatePaintLayer } from "../src/features/games/drawing/layers";
 import type { Mark } from "../src/features/games/drawing/paint";
 
@@ -79,5 +79,38 @@ describe("timestamped drawing session recording", () => {
     expect(timeline.durationMs).toBe(SESSION_LIMITS.durationMs);
     expect(sessionFrameAt(timeline, timeline.durationMs).drawing.layers[0].marks).toEqual([mark]);
     expect(stopSessionTimeline(startSessionTimeline([], 0), SESSION_LIMITS.durationMs).stopped).toBe("duration");
+  });
+});
+
+describe("session geometry resource budget", () => {
+  const long: Mark = { ...mark, points: Array.from({ length: 20000 }, () => [10, 10] as [number, number]) };
+  it("charges immutable marks once across history, even when they disappear and return", () => {
+    const twelve = Array.from({ length: 12 }, () => ({ ...long }));
+    let timeline = startSessionTimeline(twelve, 0);
+    timeline = recordSessionFrame(timeline, [], 1);
+    timeline = recordSessionFrame(timeline, twelve, 2);
+    expect(timeline.stopped).toBeNull();
+    const previous = timeline.frames;
+    timeline = recordSessionFrame(timeline, [{ ...long }], 3);
+    expect(timeline.stopped).toBe("memory");
+    expect(timeline.frames).toBe(previous);
+    expect(timeline.frames[2].drawing.layers[0].marks).toEqual(twelve);
+  });
+  it("rejects a single frame with repeated long references beyond its rendering budget", () => {
+    const repeated = Array.from({ length: 13 }, () => long);
+    expect(withinSessionPointBudget([fromFlatHistory(repeated)])).toBe(false);
+    expect(() => startSessionTimeline(repeated, 0)).toThrow();
+    expect(withinSessionPointBudget([fromFlatHistory(Array.from({ length: 12 }, () => long))])).toBe(true);
+  });
+  it("allows the exact point limit but stops before retaining extra geometry", () => {
+    const atLimit: Mark[] = [
+      ...Array.from({ length: 12 }, () => ({ ...long })),
+      { ...long, points: long.points.slice(0, SESSION_LIMITS.points - 240000) },
+    ];
+    const initial = startSessionTimeline(atLimit, 0);
+    expect(initial.stopped).toBeNull();
+    const stopped = recordSessionFrame(initial, [...atLimit, mark], 1);
+    expect(stopped.stopped).toBe("memory");
+    expect(stopped.frames).toBe(initial.frames);
   });
 });
