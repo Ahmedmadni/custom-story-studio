@@ -3,7 +3,7 @@ import { fromFlatHistory, addPaintLayer, appendLayerMark } from "../src/features
 import { startSessionTimeline, recordSessionFrame, stopSessionTimeline } from "../src/features/games/drawing/session-timeline";
 import { createArtworkReplay } from "../src/features/games/drawing/artwork-replay";
 import { createSessionPlayback } from "../src/features/games/drawing/playback-source";
-import { progressivePlaybackFrame } from "../src/features/games/drawing/progressive-playback";
+import { progressivePlaybackFrame, createPlaybackRenderer } from "../src/features/games/drawing/progressive-playback";
 import type { Mark } from "../src/features/games/drawing/paint";
 
 const mark: Mark = { tool: "ink", color: "#123456", size: 10, curve: "rounded-v1",
@@ -51,5 +51,68 @@ describe("progressive playback", () => {
     const reconstructed = createArtworkReplay([mark]);
     expect(progressivePlaybackFrame(reconstructed, 2000, 4000).draft).toBeUndefined();
     expect(progressivePlaybackFrame(reconstructed, 4000, 4000).drawing.layers[0].marks).toEqual([mark]);
+  });
+});
+
+describe("allocation-free unchanged playback ticks", () => {
+  it("copies long prefixes only when the visible frame changes and invalidates on seek, source, output and outline changes", () => {
+    let copies = 0;
+    const points: Mark["points"] = Array.from({ length: 1000 }, (_, i) => [i % 900, i]);
+    const originalSlice = points.slice.bind(points);
+    points.slice = (start, end) => { copies++; return originalSlice(start, end); };
+    const long: Mark = { ...mark, points, pressures: Array.from({ length: points.length }, () => .5) };
+    let timeline = startSessionTimeline([], 0);
+    timeline = recordSessionFrame(timeline, [long], 20000, {
+      layerId: "base", sampleTimes: points.map((_, i) => (i + 1) * 20),
+    });
+    timeline = stopSessionTimeline(timeline, 21000);
+    const source = createSessionPlayback(timeline);
+    const output = {} as CanvasRenderingContext2D;
+    const outline = new Uint8Array();
+    const drafts: (Mark | undefined)[] = [];
+    let resets = 0;
+    const renderer = createPlaybackRenderer({
+      render(_output, _outline, _drawing, draft) { drafts.push(draft); },
+      reset() { resets++; },
+    });
+    renderer.time(output, outline, source, 10000, 21000);
+    expect(drafts[0]?.points.length).toBe(500);
+    expect(copies).toBe(1);
+    for (let i = 1; i < 20; i++) renderer.time(output, outline, source, 10000 + i, 21000);
+    expect(copies).toBe(1);
+    expect(drafts).toHaveLength(1);
+    renderer.time(output, outline, source, 10020, 21000);
+    expect(drafts.at(-1)?.points.length).toBe(501);
+    expect(copies).toBe(2);
+    renderer.position(output, outline, source, 0);
+    expect(drafts.at(-1)).toBeUndefined();
+    renderer.time(output, outline, source, 10000, 21000);
+    expect(copies).toBe(3);
+    const newOutput = {} as CanvasRenderingContext2D;
+    renderer.time(newOutput, outline, source, 10000, 21000);
+    const newOutline = new Uint8Array();
+    renderer.time(newOutput, newOutline, source, 10000, 21000);
+    const newSource = createSessionPlayback(timeline);
+    renderer.time(newOutput, newOutline, newSource, 10000, 21000);
+    expect(copies).toBe(6);
+    renderer.reset();
+    expect(resets).toBe(1);
+    renderer.time(newOutput, newOutline, newSource, 10000, 21000);
+    expect(copies).toBe(7);
+    renderer.time(newOutput, newOutline, newSource, 21000, 21000);
+    expect(drafts.at(-1)).toBeUndefined();
+    expect(points.length).toBe(1000);
+  });
+  it("does not re-render a reconstructed frame when its position is unchanged", () => {
+    const source = createArtworkReplay([mark]);
+    const output = {} as CanvasRenderingContext2D;
+    const outline = new Uint8Array();
+    let renders = 0;
+    const renderer = createPlaybackRenderer({ render() { renders++; }, reset() {} });
+    renderer.position(output, outline, source, 0);
+    renderer.position(output, outline, source, 0);
+    expect(renders).toBe(1);
+    renderer.position(output, outline, source, 1);
+    expect(renders).toBe(2);
   });
 });
