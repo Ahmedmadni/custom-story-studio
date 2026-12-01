@@ -51,19 +51,48 @@ async function expectCanvasPixels(selector, expectedDataUrl) {
     const actual = targetContext.getImageData(0, 0, target.width, target.height).data;
     let differentPixels = 0;
     let maxChannelDelta = 0;
+    const sampleDifferences = [];
     for (let offset = 0; offset < actual.length; offset += 4) {
       let pixelDifferent = false;
+      let pixelMaxDelta = 0;
       for (let channel = 0; channel < 4; channel++) {
         const delta = Math.abs(actual[offset + channel] - expected[offset + channel]);
         if (delta) pixelDifferent = true;
+        if (delta > pixelMaxDelta) pixelMaxDelta = delta;
         if (delta > maxChannelDelta) maxChannelDelta = delta;
       }
-      if (pixelDifferent) differentPixels++;
+      if (pixelDifferent) {
+        differentPixels++;
+        if (sampleDifferences.length < 12) {
+          const pixel = offset / 4;
+          sampleDifferences.push({
+            x: pixel % target.width, y: Math.floor(pixel / target.width),
+            expected: Array.from(expected.slice(offset, offset + 4)),
+            actual: Array.from(actual.slice(offset, offset + 4)),
+            maxChannelDelta: pixelMaxDelta,
+          });
+        }
+      }
     }
-    return { differentPixels, maxChannelDelta, totalPixels: target.width * target.height };
+    return {
+      differentPixels, maxChannelDelta, totalPixels: target.width * target.height,
+      sampleDifferences, actualDataUrl: target.toDataURL(),
+    };
   }, { selector, expectedDataUrl });
+  if (difference.differentPixels) {
+    const actualDataUrl = difference.actualDataUrl;
+    const { actualDataUrl: _omitted, ...metrics } = difference;
+    await writeFile(join(artifacts, "pixel-difference-expected.png"),
+      Buffer.from(expectedDataUrl.split(",")[1], "base64"));
+    await writeFile(join(artifacts, "pixel-difference-actual.png"),
+      Buffer.from(actualDataUrl.split(",")[1], "base64"));
+    await writeFile(join(artifacts, "pixel-difference.json"), JSON.stringify(metrics, null, 2));
+  }
   assert.equal(difference.differentPixels, 0,
-    "Canvas pixels differ for " + selector + ": " + JSON.stringify(difference));
+    "Canvas pixels differ for " + selector + ": " + JSON.stringify({
+      differentPixels: difference.differentPixels, maxChannelDelta: difference.maxChannelDelta,
+      totalPixels: difference.totalPixels, sampleDifferences: difference.sampleDifferences,
+    }));
 }
 
 async function waitCount(n) {
