@@ -27,13 +27,15 @@ jobs:
       VITE_SUPABASE_URL: https://test.invalid
       VITE_SUPABASE_PUBLISHABLE_KEY: test-public-key
       KIDZY_BROWSER_ENGINE: ${{ matrix.engine }}
-      PLAYWRIGHT_MODULE: ${{ runner.temp }}/kidzy-browser/node_modules/playwright
-      KIDZY_BROWSER_ARTIFACTS: ${{ runner.temp }}/kidzy-cross-browser
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
+      - name: Configure runner paths
+        run: |
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/kidzy-browser/node_modules/playwright" >> "$GITHUB_ENV"
+          echo "KIDZY_BROWSER_ARTIFACTS=$RUNNER_TEMP/kidzy-cross-browser" >> "$GITHUB_ENV"
       - name: Install dependencies and check script
         run: |
           bun install --frozen-lockfile
