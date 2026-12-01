@@ -1,5 +1,6 @@
 import { fromFlatHistory, type LayeredDrawing } from "./layers";
 import type { DrawingRecord } from "./layer-storage";
+import type { Mark } from "./paint";
 import { timedAppend, type StrokeTiming } from "./progressive-stroke";
 
 export const SESSION_LIMITS = {
@@ -7,6 +8,8 @@ export const SESSION_LIMITS = {
   events: 300,
   markReferences: 150_000,
   strokeSamples: 150_000,
+  // Bound retained geometry and the worst single-frame replay workload.
+  points: 250_000,
 } as const;
 
 export type RecordingStopReason = "manual" | "duration" | "events" | "memory";
@@ -27,6 +30,29 @@ function countMarks(drawing: LayeredDrawing) {
   return drawing.layers.reduce((sum, layer) => sum + layer.marks.length, 0);
 }
 
+/** Count immutable marks once across history, but charge every occurrence
+ * in a single frame. Reused snapshots are cheap; malicious repeated references
+ * must not multiply the cost of rendering a long stroke without a bound. */
+export function withinSessionPointBudget(drawings: Iterable<LayeredDrawing>): boolean {
+  const seen = new Set<Mark>();
+  let retained = 0;
+  for (const drawing of drawings) {
+    let framePoints = 0;
+    for (const layer of drawing.layers) {
+      for (const mark of layer.marks) {
+        framePoints += mark.points.length;
+        if (framePoints > SESSION_LIMITS.points) return false;
+        if (!seen.has(mark)) {
+          seen.add(mark);
+          retained += mark.points.length;
+          if (retained > SESSION_LIMITS.points) return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
 function capture(record: DrawingRecord): LayeredDrawing {
   // Committed marks are immutable in the desk. Copy arrays and layer metadata
   // so a later edit or a flat-history push cannot change an earlier frame.
@@ -38,7 +64,8 @@ export function startSessionTimeline(record: DrawingRecord, now: number): Sessio
   if (!Number.isFinite(now)) throw new Error("Invalid recording clock");
   const drawing = capture(record);
   const markReferences = countMarks(drawing);
-  if (markReferences > SESSION_LIMITS.markReferences) throw new Error("Drawing exceeds recording memory budget");
+  if (markReferences > SESSION_LIMITS.markReferences || !withinSessionPointBudget([drawing]))
+    throw new Error("Drawing exceeds recording memory budget");
   return { startedAt: now, frames: [{ atMs: 0, drawing }], markReferences, durationMs: 0, stopped: null };
 }
 
@@ -67,7 +94,8 @@ export function recordSessionFrame(timeline: SessionTimeline, record: DrawingRec
     return { ...timeline, stopped: "events" };
   const drawing = capture(record);
   const markReferences = timeline.markReferences + countMarks(drawing);
-  if (markReferences > SESSION_LIMITS.markReferences)
+  if (markReferences > SESSION_LIMITS.markReferences ||
+      !withinSessionPointBudget([...timeline.frames.map(frame => frame.drawing), drawing]))
     return { ...timeline, stopped: "memory" };
   const previous = timeline.frames[timeline.frames.length - 1];
   const sampleCount = timeline.frames.reduce((sum, frame) => sum + (frame.stroke?.sampleTimes.length ?? 0), 0);

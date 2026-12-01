@@ -1,7 +1,7 @@
 import { isLayeredDrawing, MAX_PAINT_LAYERS, type LayeredDrawing, type PaintLayer } from "./layers";
 import { isMark, type Mark } from "./paint";
 import { timedAppend, type StrokeTiming } from "./progressive-stroke";
-import { SESSION_LIMITS, type RecordedFrame, type RecordingStopReason, type SessionTimeline } from "./session-timeline";
+import { SESSION_LIMITS, withinSessionPointBudget, type RecordedFrame, type RecordingStopReason, type SessionTimeline } from "./session-timeline";
 
 export const MAX_SESSION_FILE_BYTES = 10 * 1024 * 1024;
 type EncodedLayer = Omit<PaintLayer, "marks"> & { marks: number[] };
@@ -23,7 +23,7 @@ function checkSize(raw: string) {
  * Deliberately exclude the device clock origin and all unrelated preferences.
  */
 export function encodeSessionFile(sheetId: string, timeline: SessionTimeline): string {
-  if (!validSheet(sheetId) || !timeline.stopped) throw invalid();
+  if (!validSheet(sheetId) || !timeline.stopped || !withinSessionPointBudget(timeline.frames.map(frame => frame.drawing))) throw invalid();
   const marks: Mark[] = [];
   const indices = new Map<Mark, number>();
   const frames = timeline.frames.map(({ atMs, drawing, stroke }): EncodedFrame => ({
@@ -99,5 +99,6 @@ export function decodeSessionFile(raw: string, expectedSheetId: string): Session
     frames.push({ atMs: frame.atMs, drawing, ...(frame.stroke ? { stroke: frame.stroke } : {}) });
     previous = frame.atMs;
   }
+  if (!withinSessionPointBudget(frames.map(frame => frame.drawing))) throw invalid();
   return { startedAt: 0, frames, markReferences, durationMs: value.durationMs, stopped: value.stopped as RecordingStopReason };
 }
