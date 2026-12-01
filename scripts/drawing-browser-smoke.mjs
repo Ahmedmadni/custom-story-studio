@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 const require = createRequire(import.meta.url);
@@ -11,6 +12,15 @@ await mkdir(artifacts, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 320, height: 740 }, acceptDownloads: true });
 const page = await context.newPage();
+const observedScripts = new Set();
+page.on("response", response => {
+  const url = new URL(response.url());
+  if (url.origin === new URL(base).origin && response.ok() &&
+      response.request().resourceType() === "script" && /\.(?:m?js)$/.test(url.pathname)) {
+    observedScripts.add(url.pathname);
+  }
+});
+
 page.setDefaultTimeout(20000);
 page.on("pageerror", (error) => console.error("Browser page error:", error.message));
 await context.route("**/*", (route) => {
@@ -766,6 +776,19 @@ try {
   await page.locator(".studio-free-card img[data-saved-artwork-preview]").waitFor({ state: "visible" });
   console.log("Layered desk: isolated paint, visibility, undo, persisted opacity, deletion recovery, export and gallery passed.");
 
+  // Record the actual asset paths observed by this isolated browser, rather
+  // than mistaking the Git checkout for the deployed application version.
+  // Exclude query strings, credentials, cookies, storage and user data.
+  const scriptPaths = [...observedScripts].sort();
+  const evidence = {
+    target: new URL(base).origin,
+    browser: browser.version(),
+    scriptPaths,
+    assetPathFingerprint: createHash("sha256").update(JSON.stringify(scriptPaths)).digest("hex"),
+  };
+  await writeFile(join(artifacts, "browser-release-evidence.json"), JSON.stringify(evidence, null, 2));
+  console.log("Browser release evidence:", JSON.stringify({ target: evidence.target, browser: evidence.browser,
+    observedScripts: scriptPaths.length, assetPathFingerprint: evidence.assetPathFingerprint }));
   console.log("Kidzy browser smoke: palette, save/reload, undo/redo, landscape, PNG and PDF passed.");
 } catch (error) {
   console.error("Drawing diagnostic:", await page.evaluate((key) => ({
