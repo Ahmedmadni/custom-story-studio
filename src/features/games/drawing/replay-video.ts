@@ -2,6 +2,42 @@ import { playbackDuration, type PlaybackSource } from "./playback-source";
 import { createPlaybackRenderer } from "./progressive-playback";
 import { PAPER, PAPER_HEIGHT } from "./paint";
 
+export const MAX_REPLAY_VIDEO_BYTES = 96 * 1024 * 1024;
+const TARGET_VIDEO_BYTES = 72 * 1024 * 1024;
+const VIDEO_HOLD_MS = 800;
+export class ReplayVideoSizeError extends Error {
+  constructor() {
+    super("Video export exceeds memory budget");
+    this.name = "ReplayVideoSizeError";
+  }
+}
+
+/** Encoders can ignore the requested bitrate: keep a separate hard cap. */
+export function planReplayVideo(durationMs: number, speed: number) {
+  if (!Number.isFinite(durationMs) || durationMs <= 0) throw new Error("Invalid video duration");
+  const duration = durationMs / ([0.5, 1, 2].includes(speed) ? speed : 1);
+  const videoBitsPerSecond = Math.min(3_000_000, Math.floor(TARGET_VIDEO_BYTES * 8 * 1000 / (duration + VIDEO_HOLD_MS)));
+  return { duration, hold: VIDEO_HOLD_MS, videoBitsPerSecond };
+}
+
+export function createReplayVideoChunks(maxBytes = MAX_REPLAY_VIDEO_BYTES) {
+  const chunks: Blob[] = [];
+  let bytes = 0;
+  return {
+    append(chunk: Blob) {
+      if (!chunk.size) return;
+      if (chunk.size > maxBytes - bytes) throw new ReplayVideoSizeError();
+      chunks.push(chunk);
+      bytes += chunk.size;
+    },
+    finish(mime: string) {
+      if (!bytes) throw new Error("Empty video");
+      return new Blob(chunks, { type: mime || chunks[0].type || "video/webm" });
+    },
+    clear() { chunks.length = 0; bytes = 0; },
+  };
+}
+
 export function chooseReplayVideoMime(supported: (mime: string) => boolean): string | undefined {
   return ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"].find(supported);
 }
@@ -27,15 +63,17 @@ export async function exportReplayVideo({
 }): Promise<Blob> {
   if (!canExportReplayVideo() || !replay.total) throw new Error("Video export unavailable");
   if (signal.aborted || document.hidden) throw new DOMException("Cancelled", "AbortError");
-  const duration = playbackDuration(replay) / ([0.5, 1, 2].includes(speed) ? speed : 1);
-  const hold = 800;
+  const { duration, hold, videoBitsPerSecond } = planReplayVideo(playbackDuration(replay), speed);
   const paint = document.createElement("canvas");
   const output = document.createElement("canvas");
   paint.width = output.width = PAPER;
   paint.height = output.height = PAPER_HEIGHT;
   const paintContext = paint.getContext("2d");
   const outputContext = output.getContext("2d");
-  if (!paintContext || !outputContext) throw new Error("Video canvas unavailable");
+  if (!paintContext || !outputContext) {
+    paint.width = paint.height = output.width = output.height = 0;
+    throw new Error("Video canvas unavailable");
+  }
   const renderer = createPlaybackRenderer();
   function draw(elapsed: number) {
     renderer.time(paintContext!, outline, replay, elapsed, duration);
@@ -53,14 +91,14 @@ export async function exportReplayVideo({
   let frame = 0;
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let detach = () => {};
+  const chunks = createReplayVideoChunks();
   try {
     draw(0);
     stream = output.captureStream(30);
     const mimeType = chooseReplayVideoMime(mime => MediaRecorder.isTypeSupported(mime));
-    recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: 3_000_000 });
+    recorder = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond });
     const activeRecorder = recorder;
     return await new Promise<Blob>((resolve, reject) => {
-      const chunks: Blob[] = [];
       let settled = false;
       let start: number | undefined;
       let lastDraw = -Infinity;
@@ -82,18 +120,22 @@ export async function exportReplayVideo({
         activeRecorder.onerror = null;
         activeRecorder.onstop = null;
       };
-      activeRecorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      activeRecorder.ondataavailable = event => {
+        if (settled) return;
+        try { chunks.append(event.data); } catch (error) { fail(error); }
+      };
       activeRecorder.onerror = () => fail(new Error("Video encoder failed"));
       activeRecorder.onstop = () => {
         if (settled) return;
-        if (!completed || signal.aborted || !chunks.length) {
+        if (!completed || signal.aborted) {
           fail(new Error("Incomplete video recording"));
           return;
         }
-        const blob = new Blob(chunks, { type: activeRecorder.mimeType || chunks[0].type || "video/webm" });
-        if (!blob.size) { fail(new Error("Empty video")); return; }
-        settled = true;
-        resolve(blob);
+        try {
+          const blob = chunks.finish(activeRecorder.mimeType);
+          settled = true;
+          resolve(blob);
+        } catch (error) { fail(error); }
       };
       const tick = (now: number) => {
         if (settled) return;
@@ -125,6 +167,7 @@ export async function exportReplayVideo({
     if (recorder && recorder.state !== "inactive") { try { recorder.stop(); } catch { /* already stopped */ } }
     stream?.getTracks().forEach(track => track.stop());
     renderer.reset();
-    paint.width = output.width = 0;
+    chunks.clear();
+    paint.width = paint.height = output.width = output.height = 0;
   }
 }
