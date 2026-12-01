@@ -46,9 +46,9 @@ export function timedAppend(previous: LayeredDrawing, next: LayeredDrawing, timi
  * surface, never the history array, so playback cannot alter the drawing.
  * Pointer cancellation is represented by the absence of a committed stroke.
  */
-export function strokePrefixAt(mark: Mark, times: readonly number[], elapsedMs: number): Mark | undefined {
+export function strokeSampleCountAt(mark: Mark, times: readonly number[], elapsedMs: number): number {
   if (!Number.isFinite(elapsedMs) || !times.length || times.length !== mark.points.length ||
-      elapsedMs < times[0]) return undefined;
+      elapsedMs < times[0]) return 0;
   let low = 0;
   let high = times.length - 1;
   while (low < high) {
@@ -56,8 +56,16 @@ export function strokePrefixAt(mark: Mark, times: readonly number[], elapsedMs: 
     if (times[mid] <= elapsedMs) low = mid;
     else high = mid - 1;
   }
-  const count = low + 1;
+  return low + 1;
+}
+
+export function strokePrefix(mark: Mark, count: number): Mark | undefined {
+  if (!Number.isInteger(count) || count <= 0 || count > mark.points.length) return undefined;
   if (count === mark.points.length) return mark;
   return { ...mark, points: mark.points.slice(0, count),
     ...(mark.pressures ? { pressures: mark.pressures.slice(0, count) } : {}) };
+}
+
+export function strokePrefixAt(mark: Mark, times: readonly number[], elapsedMs: number): Mark | undefined {
+  return strokePrefix(mark, strokeSampleCountAt(mark, times, elapsedMs));
 }
