@@ -818,7 +818,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       setSessionFileSaved(true);
       setSessionNotice("تم فتح التسجيل للعرض فقط؛ لم تتغير الرسمة الحالية.");
     } catch {
-      if (sessionImportToken.current === token) setSessionError("تعذّر فتح التسجيل. اختر ملفًا صالحًا لهذه الورقة لا يتجاوز 10 ميبي بايت.");
+      if (sessionImportToken.current === token) setSessionError("تعذّر فتح التسجيل. تأكد من توافقه مع الورقة وألا يتجاوز حدود الحجم والتعقيد (10 ميبي بايت و250 ألف نقطة).");
     } finally {
       if (sessionImportToken.current === token) {
         sessionImportToken.current = null;
@@ -1221,7 +1221,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
             <button type="button" onClick={() => { if (window.confirm("حذف تسجيل الجلسة من الذاكرة؟ لن تتغير الرسمة.")) { sessionRef.current = null; setSession(null); setSessionError(""); setSessionNotice(""); setSessionFileSaved(false); } }}>حذف التسجيل</button>
             <span role="status">{session.stopped === "manual" ? "انتهى التسجيل." : "توقف التسجيل تلقائيًا عند بلوغ الحد."} {session.frames.length - 1} تعديل</span></>
           )}
-          <small>التسجيل مؤقت لهذه الصفحة؛ احفظ ملف التسجيل أو الفيديو قبل المغادرة. الحد 5 دقائق أو 299 تعديلًا.</small>
+          <small>التسجيل مؤقت لهذه الصفحة؛ احفظ ملف التسجيل أو الفيديو قبل المغادرة. الحد 5 دقائق أو 299 تعديلًا أو بلوغ حد تعقيد الرسم.</small>
           {sessionNotice && <p role="status">{sessionNotice}</p>}
           {sessionError && <p role="alert">{sessionError}</p>}
         </div>
