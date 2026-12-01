@@ -23,7 +23,11 @@ const canvas = page.locator(".desk-paper canvas:not(.desk-preview)");
 const undo = page.getByRole("button", { name: "تراجع", exact: true });
 const redo = page.getByRole("button", { name: "إعادة", exact: true });
 const session = page.getByRole("group", { name: "تسجيل جلسة الرسم", exact: true });
-const snapshot = async () => {\n  await page.evaluate(() => new Promise(resolve =>\n    requestAnimationFrame(() => requestAnimationFrame(resolve))));\n  return canvas.evaluate(element => element.toDataURL());\n};
+const snapshot = async () => {
+  await page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  return canvas.evaluate(element => element.toDataURL());
+};
 const saved = () => page.evaluate(k => localStorage.getItem(k), key);
 async function expectCanvasPixels(selector, expectedDataUrl) {
   // Wait for two presentation frames so engine-specific paint scheduling cannot
