@@ -25,6 +25,43 @@ const redo = page.getByRole("button", { name: "إعادة", exact: true });
 const session = page.getByRole("group", { name: "تسجيل جلسة الرسم", exact: true });
 const snapshot = () => canvas.evaluate(element => element.toDataURL());
 const saved = () => page.evaluate(k => localStorage.getItem(k), key);
+async function expectCanvasPixels(selector, expectedDataUrl) {
+  // Wait for two presentation frames so engine-specific paint scheduling cannot
+  // race the assertion. Compare decoded RGBA pixels, not PNG byte serialization.
+  await page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const difference = await page.evaluate(async ({ selector, expectedDataUrl }) => {
+    const target = document.querySelector(selector);
+    if (!(target instanceof HTMLCanvasElement)) throw new Error("Missing canvas: " + selector);
+    const image = new Image();
+    image.src = expectedDataUrl;
+    await image.decode();
+    const reference = document.createElement("canvas");
+    reference.width = target.width;
+    reference.height = target.height;
+    const referenceContext = reference.getContext("2d", { willReadFrequently: true });
+    const targetContext = target.getContext("2d", { willReadFrequently: true });
+    if (!referenceContext || !targetContext) throw new Error("Canvas pixel comparison unavailable");
+    referenceContext.drawImage(image, 0, 0);
+    const expected = referenceContext.getImageData(0, 0, target.width, target.height).data;
+    const actual = targetContext.getImageData(0, 0, target.width, target.height).data;
+    let differentPixels = 0;
+    let maxChannelDelta = 0;
+    for (let offset = 0; offset < actual.length; offset += 4) {
+      let pixelDifferent = false;
+      for (let channel = 0; channel < 4; channel++) {
+        const delta = Math.abs(actual[offset + channel] - expected[offset + channel]);
+        if (delta) pixelDifferent = true;
+        if (delta > maxChannelDelta) maxChannelDelta = delta;
+      }
+      if (pixelDifferent) differentPixels++;
+    }
+    return { differentPixels, maxChannelDelta, totalPixels: target.width * target.height };
+  }, { selector, expectedDataUrl });
+  assert.equal(difference.differentPixels, 0,
+    "Canvas pixels differ for " + selector + ": " + JSON.stringify(difference));
+}
+
 async function waitCount(n) {
   await page.waitForFunction(({ key, n }) => {
     const value = JSON.parse(localStorage.getItem(key) || "[]");
@@ -60,10 +97,10 @@ try {
   assert.notEqual(original, blank);
   await undo.click();
   await waitCount(0);
-  assert.equal(await snapshot(), blank);
+  await expectCanvasPixels(".desk-paper canvas:not(.desk-preview)", blank);
   await redo.click();
   await waitCount(1);
-  assert.equal(await snapshot(), original);
+  await expectCanvasPixels(".desk-paper canvas:not(.desk-preview)", original);
   await page.reload({ waitUntil: "domcontentloaded" });
   await ready();
   await waitCount(1);
@@ -82,8 +119,7 @@ try {
   await slider.waitFor({ state: "visible" });
   for (const [position, expected] of [[0, original], [1, final], [0, original], [1, final]]) {
     await slider.fill(String(position));
-    await page.waitForFunction(expected =>
-      document.querySelector('canvas[aria-label="معاينة مراحل الرسم"]')?.toDataURL() === expected, expected);
+    await expectCanvasPixels('canvas[aria-label="معاينة مراحل الرسم"]', expected);
   }
   await dialog.getByRole("button", { name: "العودة إلى المرسم" }).click();
   await dialog.waitFor({ state: "hidden" });
