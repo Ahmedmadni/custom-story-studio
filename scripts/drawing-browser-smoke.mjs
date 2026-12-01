@@ -700,10 +700,10 @@ try {
   await sessionTrigger.click();
   await sessionSlider.waitFor({ state: "visible" });
   assert.equal(await sessionSlider.getAttribute("max"), "299");
-  const replayCanvas = sessionDialog.locator("canvas");
+  const stressReplayCanvas = sessionDialog.locator("canvas");
   async function checkStressFrame(position) {
     await sessionSlider.fill(String(position));
-    const pixels = await replayCanvas.evaluate((element, points) => {
+    const pixels = await stressReplayCanvas.evaluate((element, points) => {
       const ctx = element.getContext("2d");
       return points.map(([x,y]) => ctx.getImageData(x,y,1,1).data[3]);
     }, [spot(0), spot(149), spot(298)]);
@@ -713,15 +713,15 @@ try {
   await checkStressFrame(1);
   await checkStressFrame(150);
   await checkStressFrame(299);
-  const stressFinal = await replayCanvas.evaluate(element => element.toDataURL());
+  const stressFinal = await stressReplayCanvas.evaluate(element => element.toDataURL());
   for (const position of [30, 298, 0, 200, 1, 299]) await checkStressFrame(position);
-  assert.equal(await replayCanvas.evaluate(element => element.toDataURL()), stressFinal);
+  assert.equal(await stressReplayCanvas.evaluate(element => element.toDataURL()), stressFinal);
   await sessionDialog.getByRole("button", { name: "العودة إلى المرسم" }).click();
   await sessionDialog.waitFor({ state: "hidden" });
   await sessionTrigger.click();
   await sessionSlider.waitFor({ state: "visible" });
   await checkStressFrame(299);
-  assert.equal(await replayCanvas.evaluate(element => element.toDataURL()), stressFinal);
+  assert.equal(await stressReplayCanvas.evaluate(element => element.toDataURL()), stressFinal);
   await sessionDialog.getByRole("button", { name: "العودة إلى المرسم" }).click();
   await sessionDialog.waitFor({ state: "hidden" });
   assert.equal(await pixelSnapshot(), sessionDrawn);
