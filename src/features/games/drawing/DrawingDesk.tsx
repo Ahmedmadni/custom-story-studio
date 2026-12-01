@@ -308,6 +308,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
 
   useEffect(() => {
     let gone = false;
+    const previewCanvasElement = previewCanvas.current;
     savedSnapshot.current = null;
     layerHistory.current = null;
     setReplaySnapshot(null);
@@ -362,7 +363,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       sessionImportToken.current = null;
       previewFrames.cancel();
       active.current = null;
-      previewCanvas.current?.getContext("2d")?.clearRect(0, 0, PAPER, PAPER_HEIGHT);
+      previewCanvasElement?.getContext("2d")?.clearRect(0, 0, PAPER, PAPER_HEIGHT);
     };
   }, [id, storageKey, attempt, previewFrames, layerRenderer]);
 
