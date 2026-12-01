@@ -1,0 +1,71 @@
+name: Drawing cross-browser compatibility
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/features/games/drawing/**'
+      - 'scripts/drawing-cross-browser.mjs'
+      - '.github/workflows/drawing-cross-browser.yml'
+      - 'src/routes/games_.drawing*'
+      - 'package.json'
+      - 'bun.lock'
+
+permissions:
+  contents: read
+
+jobs:
+  drawing-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [firefox, webkit]
+    env:
+      VITE_SUPABASE_URL: https://test.invalid
+      VITE_SUPABASE_PUBLISHABLE_KEY: test-public-key
+      KIDZY_BROWSER_ENGINE: ${{ matrix.engine }}
+      PLAYWRIGHT_MODULE: ${{ runner.temp }}/kidzy-browser/node_modules/playwright
+      KIDZY_BROWSER_ARTIFACTS: ${{ runner.temp }}/kidzy-cross-browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies and check script
+        run: |
+          bun install --frozen-lockfile
+          node --check scripts/drawing-cross-browser.mjs
+      - name: Install pinned browser engine
+        run: |
+          npm install --prefix "$RUNNER_TEMP/kidzy-browser" --no-save --package-lock=false playwright@1.56.1
+          node "$RUNNER_TEMP/kidzy-browser/node_modules/playwright/cli.js" install --with-deps "$KIDZY_BROWSER_ENGINE"
+      - name: Verify local drawing compatibility
+        shell: bash
+        run: |
+          mkdir -p "$KIDZY_BROWSER_ARTIFACTS"
+          bun run dev --host 127.0.0.1 --port 4173 --strictPort > "$KIDZY_BROWSER_ARTIFACTS/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent --max-time 5 http://127.0.0.1:4173/games/drawing?sheet=blank >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --silent --max-time 30 http://127.0.0.1:4173/games/drawing?sheet=blank >/dev/null
+          KIDZY_BROWSER_ARTIFACTS="$KIDZY_BROWSER_ARTIFACTS/local" node scripts/drawing-cross-browser.mjs
+      - name: Verify published drawing compatibility
+        env:
+          KIDZY_BROWSER_URL: https://kidzy.life
+        run: KIDZY_BROWSER_ARTIFACTS="$KIDZY_BROWSER_ARTIFACTS/published" node scripts/drawing-cross-browser.mjs
+      - name: Upload compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drawing-${{ matrix.engine }}-compatibility
+          path: ${{ runner.temp }}/kidzy-cross-browser
+          if-no-files-found: warn
+          retention-days: 7
