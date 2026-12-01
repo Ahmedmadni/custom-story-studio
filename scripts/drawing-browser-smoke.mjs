@@ -540,6 +540,69 @@ try {
   await sessionSlider.fill("0");
   await sessionSlider.fill("1");
   assert.equal(await sessionDialog.locator("canvas").evaluate(element => element.toDataURL()), completedPixels);
+  // Decode actual video frames, not just the file header or editor preview.
+  await sessionDialog.getByRole("combobox", { name: "سرعة التشغيل" }).selectOption("2");
+  await sessionDialog.getByRole("button", { name: "تصدير فيديو", exact: true }).click();
+  const progressiveVideo = sessionDialog.getByRole("link", { name: "حفظ الفيديو", exact: true });
+  await progressiveVideo.waitFor({ state: "visible", timeout: 30000 });
+  const decodedProgression = await progressiveVideo.evaluate(async link => {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.style.cssText = "position:fixed;left:0;top:0;width:90px;height:120px;opacity:0;pointer-events:none";
+    document.body.append(video);
+    const sampleCanvas = document.createElement("canvas");
+    sampleCanvas.width = 90;
+    sampleCanvas.height = 120;
+    const ctx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+    let partial = false, full = false, frames = 0;
+    const red = x => {
+      const p = ctx.getImageData(x,10,1,1).data;
+      return p[0] > 150 && p[0] - p[1] > 65 && p[0] - p[2] > 65;
+    };
+    try {
+      return await new Promise((resolve, reject) => {
+        let callback = 0;
+        let settled = false;
+        const timeout = setTimeout(() => finish(new Error("Timed video decoding timeout")), 15000);
+        function finish(error) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          if (callback) video.cancelVideoFrameCallback(callback);
+          if (error) reject(error);
+          else resolve({ partial, full, frames, width: video.videoWidth, height: video.videoHeight });
+        }
+        function inspect() {
+          if (settled) return;
+          try {
+            ctx.drawImage(video,0,0,90,120);
+            frames++;
+            if (red(10) && !red(80)) partial = true;
+            if (red(10) && red(80)) full = true;
+            if (partial && full) finish();
+            else callback = video.requestVideoFrameCallback(inspect);
+          } catch (error) { finish(error); }
+        }
+        video.onerror = () => finish(new Error("Timed video decoding failed"));
+        video.onended = () => finish();
+        video.src = link.href;
+        callback = video.requestVideoFrameCallback(inspect);
+        video.play().catch(finish);
+      });
+    } finally {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      video.remove();
+      sampleCanvas.width = sampleCanvas.height = 0;
+    }
+  });
+  assert.equal(decodedProgression.width, 900);
+  assert.equal(decodedProgression.height, 1200);
+  assert.ok(decodedProgression.partial && decodedProgression.full && decodedProgression.frames > 1, JSON.stringify(decodedProgression));
+  console.log("Encoded progressive video: decoded partial and complete stroke frames at 900x1200.");
   await sessionDialog.getByRole("button", { name: "العودة إلى المرسم" }).click();
   await sessionDialog.waitFor({ state: "hidden" });
   assert.equal(await pixelSnapshot(), sessionDrawn);

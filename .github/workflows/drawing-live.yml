@@ -17,7 +17,7 @@ concurrency:
 jobs:
   published-drawing:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install pinned Chromium runner
@@ -36,6 +36,14 @@ jobs:
           KIDZY_BROWSER_ARTIFACTS: ${{ runner.temp }}/kidzy-live-artifacts
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/kidzy-browser/node_modules/playwright
         run: node scripts/drawing-offline-browser.mjs
+      - name: Summarize tested release evidence
+        if: always()
+        run: |
+          echo '### Published drawing verification' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Target: https://kidzy.life' >> "$GITHUB_STEP_SUMMARY"
+          echo "Test source: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checks: drawing, layers, actual decoded video frames, saved sessions, responsive replay, PWA offline.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The test source SHA identifies the test suite, not the deployed application commit.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4
