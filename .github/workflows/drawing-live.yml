@@ -34,6 +34,11 @@ jobs:
           KIDZY_BROWSER_ARTIFACTS: ${{ runner.temp }}/kidzy-live-artifacts
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/kidzy-browser/node_modules/playwright
         run: node scripts/drawing-browser-smoke.mjs
+      - name: Summarize observed browser assets
+        run: |
+          echo '### Browser asset evidence' >> "$GITHUB_STEP_SUMMARY"
+          node -e 'const e = require(process.argv[1]); console.log("Chromium: " + e.browser + "\nObserved script paths: " + e.scriptPaths.length + "\nAsset path fingerprint: " + e.assetPathFingerprint)' "$RUNNER_TEMP/kidzy-live-artifacts/browser-release-evidence.json" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Asset path fingerprint is a comparison aid, not a source commit or a hash of script contents.' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify published PWA offline
         env:
           KIDZY_BROWSER_URL: https://kidzy.life
