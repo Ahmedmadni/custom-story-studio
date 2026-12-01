@@ -127,6 +127,8 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   const sessionImportToken = useRef<object | null>(null);
   const recording = !!session && !session.stopped;
   const replayTrigger = useRef<HTMLButtonElement>(null);
+  const sessionReplayTrigger = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
   const savedSnapshot = useRef<{ key: string; raw: string | null } | null>(null);
   const active = useRef<{ pointer: number; mark: Mark; timing?: { sessionStartedAt: number; layerId: string; sampleTimes: number[] } } | null>(null);
   const [previewFrames] = useState(() =>
@@ -827,6 +829,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
   function viewSession() {
     const current = sessionRef.current;
     if (!current?.stopped || current.frames.length < 2 || active.current || pendingTouch.current) return;
+    returnFocus.current = sessionReplayTrigger.current;
     setReplaySnapshot(createSessionPlayback(current));
   }
   function openReplay() {
@@ -834,6 +837,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     const record = layerHistory.current?.present ?? history.current.done;
     const snapshot = createArtworkReplay(record);
     if (!snapshot.total) { setMessage("أضف بعض الخطوط الظاهرة أولًا لتشغيل مراحل الرسم."); return; }
+    returnFocus.current = replayTrigger.current;
     setReplaySnapshot(snapshot);
   }
   function composed() {
@@ -913,7 +917,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         </div>
       </div>
       <Dialog open={replaySnapshot !== null} onOpenChange={open => { if (!open) setReplaySnapshot(null); }}>
-        <DialogContent className="desk-replay-dialog" onCloseAutoFocus={event => { event.preventDefault(); replayTrigger.current?.focus(); }}>
+        <DialogContent className="desk-replay-dialog" onCloseAutoFocus={event => { event.preventDefault(); (returnFocus.current ?? replayTrigger.current)?.focus(); }}>
           {replaySnapshot && <ArtworkReplayPlayer replay={replaySnapshot} outline={boundary.current} art={art.current} onClose={() => setReplaySnapshot(null)} />}
         </DialogContent>
       </Dialog>
@@ -1212,7 +1216,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
           </> : recording ? (
             <><button type="button" onClick={endSession}><Square size={17} /> إيقاف التسجيل</button><span role="status">جارٍ تسجيل التعديلات · {session.frames.length - 1} تعديل</span></>
           ) : (
-            <><button type="button" disabled={session.frames.length < 2} onClick={viewSession}>مشاهدة التسجيل</button>
+            <><button type="button" ref={sessionReplayTrigger} disabled={session.frames.length < 2} onClick={viewSession}>مشاهدة التسجيل</button>
             <button type="button" onClick={saveSessionFile}>حفظ ملف التسجيل</button>
             <button type="button" onClick={() => { if (window.confirm("حذف تسجيل الجلسة من الذاكرة؟ لن تتغير الرسمة.")) { sessionRef.current = null; setSession(null); setSessionError(""); setSessionNotice(""); setSessionFileSaved(false); } }}>حذف التسجيل</button>
             <span role="status">{session.stopped === "manual" ? "انتهى التسجيل." : "توقف التسجيل تلقائيًا عند بلوغ الحد."} {session.frames.length - 1} تعديل</span></>

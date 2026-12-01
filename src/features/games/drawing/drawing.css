@@ -1300,3 +1300,23 @@
 .desk-session button:disabled { opacity: .5; }
 .desk-session small { flex-basis: 100%; color: var(--muted-foreground); font-size: .8rem; }
 .desk-session p, .desk-session span { font-size: .85rem; }
+
+/* A landscape player keeps the actual artwork and controls visible together. */
+.desk-replay-body, .desk-replay-side { display: grid; gap: .6rem; min-width: 0; }
+.desk-replay-side { align-content: start; }
+.desk-replay-dialog { overscroll-behavior: contain; }
+.desk-replay-dialog > button { min-width: 44px; min-height: 44px; display: grid; place-items: center; top: .4rem; right: .4rem; }
+.desk-replay-controls button:focus-visible, .desk-replay-controls select:focus-visible,
+.desk-replay-side input:focus-visible, .desk-replay-side button:focus-visible, .desk-replay-side a:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 2px;
+}
+@media (orientation: landscape) and (min-width: 640px) {
+  .desk-replay-dialog { max-width: min(94vw, 52rem); }
+  .desk-replay-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .desk-replay-paper { width: min(100%, 48dvh); }
+}
+@media (orientation: landscape) and (min-width: 640px) and (max-height: 520px) {
+  .desk-replay-dialog { padding: .65rem; }
+  .desk-replay-body { gap: .45rem; }
+  .desk-replay-paper { width: min(100%, 51dvh); }
+}

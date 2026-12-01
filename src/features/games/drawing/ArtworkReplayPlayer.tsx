@@ -127,10 +127,12 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
           ? "إعادة بناء الخطوات حسب ترتيب الطبقات الحالي، وليست تسجيلًا زمنيًا أصليًا."
           : "إعادة بناء الخطوات المحفوظة بسرعة تقديرية، وليست تسجيلًا زمنيًا أصليًا."}
       </DialogDescription>
+      <div className="desk-replay-body">
       <div className="desk-replay-paper">
         <canvas ref={canvas} width={PAPER} height={PAPER_HEIGHT} aria-label="معاينة مراحل الرسم" />
         {art && <img src={art.src} alt="" draggable={false} />}
       </div>
+      <div className="desk-replay-side">
       {error && <p role="alert">تعذّر تشغيل المعاينة. رسمة الأصل لم تتغير.</p>}
       <div className="desk-replay-controls">
         <button type="button" disabled={exporting || error || !replay.total} onClick={toggle}
@@ -167,6 +169,8 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
         </div>
       ) : <p className="desk-replay-note">تصدير الفيديو غير مدعوم في هذا المتصفح.</p>}
       <button type="button" className="desk-replay-close" onClick={onClose}>العودة إلى المرسم</button>
+      </div>
+      </div>
     </div>
   );
 }
