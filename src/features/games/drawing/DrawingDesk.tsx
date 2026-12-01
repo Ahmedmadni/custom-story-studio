@@ -70,7 +70,7 @@ import { createLayerHistory, commitLayerHistory, selectHistoryLayer, stepLayerHi
 import { persistLayeredDrawing, readLayeredSnapshot } from "./layer-storage";
 import { createLiveLayerRenderer } from "./live-layers";
 
-import { paperPoint } from "./pointer";
+import { paperPoint, visitPointerSamples } from "./pointer";
 import { createPreviewFrames } from "./preview-frames";
 import { DrawingStorageConflict, persistDrawing } from "./drawing-storage";
 
@@ -625,15 +625,16 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     // Fast stylus moves may contain several positions in one pointermove.
     // Include the dispatched event so the final position is never skipped.
     const coalesced = e.type === "pointermove" ? e.nativeEvent.getCoalescedEvents?.() : undefined;
-    const samples = coalesced?.length ? [...coalesced, e.nativeEvent] : [e.nativeEvent];
     const box = e.currentTarget.getBoundingClientRect();
     let changed = false;
-    for (const sample of samples) {
+    let pointLimitReached = false;
+    visitPointerSamples(coalesced, e.nativeEvent, sample => {
+      if (pointLimitReached) return;
       const at = paperPoint(sample, box);
-      if (!at) continue;
+      if (!at) return;
       const prev = drag.mark.points[drag.mark.points.length - 1];
-      if (prev[0] === at[0] && prev[1] === at[1]) continue;
-      if (drag.mark.points.length >= 20000) break;
+      if (prev[0] === at[0] && prev[1] === at[1]) return;
+      if (drag.mark.points.length >= 20000) { pointLimitReached = true; return; }
       drag.mark.points.push(at);
       if (drag.timing) {
         const times = drag.timing.sampleTimes;
@@ -651,7 +652,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
         segment(e.currentTarget.getContext("2d")!, drag.mark, prev, at, pressure);
       }
       changed = true;
-    }
+    });
     if (!changed) return;
     if (layerHistory.current) {
       previewFrames.schedule(() => { if (active.current === drag) redrawLayers(drag.mark); });
