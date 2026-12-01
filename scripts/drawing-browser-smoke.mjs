@@ -523,8 +523,36 @@ try {
   await fileInput.setInputFiles({ name: "wrong.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(wrongSheet)) });
   await sessionControls.getByRole("alert").waitFor();
   assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), sessionSaved);
-  await fileInput.setInputFiles(sessionPath);
+  // Verify the newly deployed geometry limit with a compact but expensive file.
+  await sessionControls.getByText(/بلوغ حد تعقيد الرسم/).waitFor();
+  const oversizedSession = {
+    app: "kidzy-drawing-session", version: 1, sheetId: "blank", durationMs: 2000, stopped: "manual",
+    marks: [{ tool: "ink", color: "#123456", size: 10, points: Array.from({ length: 20000 }, () => [10,10]) }],
+    frames: [{ atMs: 0, activeLayerId: "base", layers: [{ id: "base", name: "Limit test", visible: true, opacity: 1, marks: Array(13).fill(0) }] }]
+  };
+  await fileInput.setInputFiles({ name: "geometry-limit.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(oversizedSession)) });
+  await sessionControls.getByRole("alert").filter({ hasText: "250 ألف نقطة" }).waitFor();
+  await sessionControls.getByRole("button", { name: "بدء تسجيل الرسم", exact: true }).waitFor();
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), sessionSaved);
+  // Re-export a real previously captured session with extra unrelated metadata.
+  const decoratedSession = JSON.parse(await readFile(sessionPath, "utf8"));
+  decoratedSession.marks[0].unrelatedReleaseTest = { note: "discard this field" };
+  decoratedSession.frames[1].stroke.unrelatedReleaseTest = "discard timing metadata";
+  await fileInput.setInputFiles({ name: "decorated-session.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(decoratedSession)) });
   await sessionControls.getByText("تم فتح التسجيل للعرض فقط؛ لم تتغير الرسمة الحالية.", { exact: true }).waitFor();
+  await sessionControls.getByRole("alert").waitFor({ state: "hidden" });
+  const cleanDownloadPromise = page.waitForEvent("download");
+  await sessionControls.getByRole("button", { name: "حفظ ملف التسجيل", exact: true }).click();
+  const cleanDownload = await cleanDownloadPromise;
+  const cleanPath = join(artifacts, "canonical-session.kidzy-session.json");
+  await cleanDownload.saveAs(cleanPath);
+  const cleanSession = JSON.parse(await readFile(cleanPath, "utf8"));
+  assert.equal(cleanSession.marks[0].unrelatedReleaseTest, undefined);
+  assert.equal(cleanSession.frames[1].stroke.unrelatedReleaseTest, undefined);
+  assert.deepEqual(cleanSession.marks, portable.marks);
+  assert.deepEqual(cleanSession.frames, portable.frames);
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), sessionSaved);
+  console.log("Release safeguards: compact geometry expansion rejected and canonical session re-export preserved known fields.");
   await sessionControls.getByRole("button", { name: "مشاهدة التسجيل", exact: true }).click();
   await sessionSlider.waitFor({ state: "visible" });
   await checkSessionFrame(0, sessionBaseline);

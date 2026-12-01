@@ -46,7 +46,7 @@ jobs:
           echo '### Published drawing verification' >> "$GITHUB_STEP_SUMMARY"
           echo 'Target: https://kidzy.life' >> "$GITHUB_STEP_SUMMARY"
           echo "Test source: $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
-          echo 'Checks: drawing, layers, actual decoded video frames, saved sessions, variable stylus pressure, six-layer 300-frame stress replay, responsive replay, PWA offline.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Checks: drawing, layers, actual decoded video frames, saved sessions, variable stylus pressure, six-layer 300-frame stress replay, geometry budget, canonical session re-export, responsive replay, PWA offline.' >> "$GITHUB_STEP_SUMMARY"
           echo 'The test source SHA identifies the test suite, not the deployed application commit.' >> "$GITHUB_STEP_SUMMARY"
       - name: Upload evidence
         if: always()
