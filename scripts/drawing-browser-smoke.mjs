@@ -430,7 +430,32 @@ try {
   const sessionControls = page.getByRole("group", { name: "تسجيل جلسة الرسم", exact: true });
   await sessionControls.getByRole("button", { name: "بدء تسجيل الرسم", exact: true }).click();
   await sessionControls.getByRole("button", { name: "إيقاف التسجيل", exact: true }).waitFor();
-  await draw();
+  const recordingCDP = await context.newCDPSession(page);
+  try {
+    // Exercise pressure and chronological samples in the same real editor path.
+    const pen = await strokePath();
+    const point = fraction => ({
+      x: pen.start.x + fraction * (pen.end.x - pen.start.x),
+      y: pen.start.y + fraction * (pen.end.y - pen.start.y),
+    });
+    await recordingCDP.send("Input.dispatchMouseEvent", {
+      type: "mousePressed", ...point(0), pointerType: "pen",
+      button: "left", buttons: 1, clickCount: 1, force: 0.25,
+    });
+    for (const [fraction, force] of [[0.25, 0.4], [0.5, 0.6], [0.75, 0.9], [1, 0.8]]) {
+      await page.waitForTimeout(45);
+      await recordingCDP.send("Input.dispatchMouseEvent", {
+        type: "mouseMoved", ...point(fraction), pointerType: "pen",
+        button: "left", buttons: 1, force,
+      });
+    }
+    await recordingCDP.send("Input.dispatchMouseEvent", {
+      type: "mouseReleased", ...point(1), pointerType: "pen",
+      button: "left", buttons: 0, clickCount: 1, force: 0,
+    });
+  } finally {
+    await recordingCDP.detach();
+  }
   await sessionControls.getByText("جارٍ تسجيل التعديلات · 1 تعديل", { exact: true }).waitFor();
   const sessionDrawn = await pixelSnapshot();
   await undo.click();
@@ -472,6 +497,12 @@ try {
   const sampledLayer = portable.frames[1].layers.find(layer => layer.id === sampledStroke.layerId);
   const sampledMark = portable.marks[sampledLayer.marks.at(-1)];
   assert.equal(sampledStroke.sampleTimes.length, sampledMark.points.length);
+  assert.equal(sampledMark.pressures.length, sampledMark.points.length);
+  assert.ok(Math.min(...sampledMark.pressures) < 0.4 && Math.max(...sampledMark.pressures) > 0.6,
+    "Recording must preserve variable stylus pressure");
+  assert.ok(sampledStroke.sampleTimes.at(-1) > sampledStroke.sampleTimes[0],
+    "Recorded movement must span actual sample times");
+  console.log("Recorded stylus pressure and chronological samples preserved in portable session.");
   assert.ok(sampledStroke.sampleTimes.every((time, index, times) =>
     time >= (index ? times[index - 1] : 0) && time <= portable.frames[1].atMs));
   assert.equal(portable.frames[2].stroke, undefined, "Undo must not be recorded as a progressive stroke");
