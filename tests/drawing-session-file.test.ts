@@ -80,3 +80,38 @@ it("rejects compact files that expand into oversized single-frame geometry", () 
   expect(raw.length).toBeLessThan(MAX_SESSION_FILE_BYTES);
   expect(() => decodeSessionFile(raw, "blank")).toThrow();
 });
+
+describe("bounded canonical recording serialization", () => {
+  it("discards unknown imported fields while retaining shared mark identity and known settings", () => {
+    const data = JSON.parse(encodeSessionFile("blank", recording()));
+    data.marks[0].unrelated = { large: "not part of a drawing" };
+    data.marks[0].pressures = [0.42];
+    data.frames[0].layers[0].unrelated = "discard";
+    const decoded = decodeSessionFile(JSON.stringify(data), "blank");
+    const first = decoded.frames[0].drawing.layers[0].marks[0];
+    expect(first.pressures).toEqual([0.42]);
+    expect(Object.hasOwn(first, "unrelated")).toBe(false);
+    expect(first).toBe(decoded.frames[3].drawing.layers[0].marks[0]);
+    const exported = encodeSessionFile("blank", decoded);
+    expect(exported).not.toContain("unrelated");
+    expect(decodeSessionFile(exported, "blank")).toEqual(decoded);
+  });
+  it("discards unknown timing metadata and preserves valid samples", () => {
+    const drawn = { ...mark, points: [[10,10],[20,20]] as Mark["points"], pressures: [0.2,0.8] };
+    let session = startSessionTimeline([], 0);
+    session = recordSessionFrame(session, [drawn], 300, { layerId: "base", sampleTimes: [100,200] });
+    const data = JSON.parse(encodeSessionFile("blank", stopSessionTimeline(session, 500)));
+    data.frames[1].stroke.unrelated = { private: "not needed" };
+    const decoded = decodeSessionFile(JSON.stringify(data), "blank");
+    expect(decoded.frames[1].stroke).toEqual({ layerId: "base", sampleTimes: [100,200] });
+    expect(encodeSessionFile("blank", decoded)).not.toContain("unrelated");
+  });
+  it("rejects invalid export metadata before building the serialized string", () => {
+    const session = recording();
+    const bad = { ...session, frames: session.frames.map((frame, i) => i ? frame : {
+      ...frame, drawing: { ...frame.drawing, layers: frame.drawing.layers.map(layer => ({ ...layer, name: "x".repeat(61) })) }
+    }) };
+    expect(() => encodeSessionFile("blank", bad)).toThrow();
+    expect(() => encodeSessionFile("blank", { ...session, durationMs: Infinity })).toThrow();
+  });
+});
