@@ -58,6 +58,18 @@ export function encodeSessionFile(sheetId: string, timeline: SessionTimeline): s
   let references = 0;
   let samples = 0;
   if (!timeline.frames.length || timeline.frames.length > SESSION_LIMITS.events) throw invalid();
+  if (!Number.isFinite(timeline.durationMs) || timeline.durationMs < 0 ||
+      timeline.durationMs > SESSION_LIMITS.durationMs || !reasons.includes(timeline.stopped)) throw invalid();
+  let previous: RecordedFrame | undefined;
+  for (const frame of timeline.frames) {
+    if (!Number.isFinite(frame.atMs) || frame.atMs < (previous?.atMs ?? 0) ||
+        frame.atMs > timeline.durationMs || (!previous && frame.atMs !== 0) ||
+        !isLayeredDrawing({ ...frame.drawing, layers: frame.drawing.layers.map(layer => ({ ...layer, marks: [] })) }))
+      throw invalid();
+    if (frame.stroke && (!previous || !timedAppend(previous.drawing, frame.drawing, frame.stroke, previous.atMs, frame.atMs)))
+      throw invalid();
+    previous = frame;
+  }
   const frames = timeline.frames.map(({ atMs, drawing, stroke }): EncodedFrame => ({
     atMs, activeLayerId: drawing.activeLayerId,
     ...(stroke ? { stroke: canonicalTiming(stroke) } : {}),
