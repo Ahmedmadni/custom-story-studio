@@ -701,8 +701,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       // Commit the latest samples even when pointer-up precedes the next frame.
       previewFrames.flush();
       const preview = previewCanvas.current!;
-      e.currentTarget.getContext("2d")!.drawImage(preview, 0, 0);
+      // Commit the vector-like mark through the same deterministic renderer used
+      // by undo, redo and replay. Copying the preview canvas back with drawImage
+      // can introduce browser-specific edge resampling in WebKit.
       preview.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
+      applyMark(e.currentTarget.getContext("2d")!, boundary.current, drag.mark);
     }
     active.current = null;
     const current = sessionRef.current;
