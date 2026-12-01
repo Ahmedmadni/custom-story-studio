@@ -23,7 +23,7 @@ const canvas = page.locator(".desk-paper canvas:not(.desk-preview)");
 const undo = page.getByRole("button", { name: "تراجع", exact: true });
 const redo = page.getByRole("button", { name: "إعادة", exact: true });
 const session = page.getByRole("group", { name: "تسجيل جلسة الرسم", exact: true });
-const snapshot = () => canvas.evaluate(element => element.toDataURL());
+const snapshot = async () => {\n  await page.evaluate(() => new Promise(resolve =>\n    requestAnimationFrame(() => requestAnimationFrame(resolve))));\n  return canvas.evaluate(element => element.toDataURL());\n};
 const saved = () => page.evaluate(k => localStorage.getItem(k), key);
 async function expectCanvasPixels(selector, expectedDataUrl) {
   // Wait for two presentation frames so engine-specific paint scheduling cannot
@@ -104,7 +104,7 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await ready();
   await waitCount(1);
-  assert.equal(await snapshot(), original);
+  await expectCanvasPixels(".desk-paper canvas:not(.desk-preview)", original);
   await session.getByRole("button", { name: "بدء تسجيل الرسم", exact: true }).click();
   await stroke(.65);
   await waitCount(2);
@@ -123,7 +123,7 @@ try {
   }
   await dialog.getByRole("button", { name: "العودة إلى المرسم" }).click();
   await dialog.waitFor({ state: "hidden" });
-  assert.equal(await snapshot(), final);
+  await expectCanvasPixels(".desk-paper canvas:not(.desk-preview)", final);
   assert.equal(await saved(), originalStorage);
   // Capabilities are evidence only: WebKit/Firefox encoder support may differ.
   const capabilities = await page.evaluate(() => ({
