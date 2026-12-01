@@ -23,78 +23,29 @@ const canvas = page.locator(".desk-paper canvas:not(.desk-preview)");
 const undo = page.getByRole("button", { name: "تراجع", exact: true });
 const redo = page.getByRole("button", { name: "إعادة", exact: true });
 const session = page.getByRole("group", { name: "تسجيل جلسة الرسم", exact: true });
-const snapshot = async () => {
+async function pixelHash(selector) {
+  // Hash raw RGBA bytes in the same browser context. A PNG encode/decode round
+  // trip can quantize premultiplied alpha at antialiased stroke edges.
   await page.evaluate(() => new Promise(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  return canvas.evaluate(element => element.toDataURL());
-};
-const saved = () => page.evaluate(k => localStorage.getItem(k), key);
-async function expectCanvasPixels(selector, expectedDataUrl) {
-  // Wait for two presentation frames so engine-specific paint scheduling cannot
-  // race the assertion. Compare decoded RGBA pixels, not PNG byte serialization.
-  await page.evaluate(() => new Promise(resolve =>
-    requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const difference = await page.evaluate(async ({ selector, expectedDataUrl }) => {
+  return page.evaluate(async selector => {
     const target = document.querySelector(selector);
     if (!(target instanceof HTMLCanvasElement)) throw new Error("Missing canvas: " + selector);
-    const image = new Image();
-    image.src = expectedDataUrl;
-    await image.decode();
-    const reference = document.createElement("canvas");
-    reference.width = target.width;
-    reference.height = target.height;
-    const referenceContext = reference.getContext("2d", { willReadFrequently: true });
-    const targetContext = target.getContext("2d", { willReadFrequently: true });
-    if (!referenceContext || !targetContext) throw new Error("Canvas pixel comparison unavailable");
-    referenceContext.drawImage(image, 0, 0);
-    const expected = referenceContext.getImageData(0, 0, target.width, target.height).data;
-    const actual = targetContext.getImageData(0, 0, target.width, target.height).data;
-    let differentPixels = 0;
-    let maxChannelDelta = 0;
-    const sampleDifferences = [];
-    for (let offset = 0; offset < actual.length; offset += 4) {
-      let pixelDifferent = false;
-      let pixelMaxDelta = 0;
-      for (let channel = 0; channel < 4; channel++) {
-        const delta = Math.abs(actual[offset + channel] - expected[offset + channel]);
-        if (delta) pixelDifferent = true;
-        if (delta > pixelMaxDelta) pixelMaxDelta = delta;
-        if (delta > maxChannelDelta) maxChannelDelta = delta;
-      }
-      if (pixelDifferent) {
-        differentPixels++;
-        if (sampleDifferences.length < 12) {
-          const pixel = offset / 4;
-          sampleDifferences.push({
-            x: pixel % target.width, y: Math.floor(pixel / target.width),
-            expected: Array.from(expected.slice(offset, offset + 4)),
-            actual: Array.from(actual.slice(offset, offset + 4)),
-            maxChannelDelta: pixelMaxDelta,
-          });
-        }
-      }
-    }
-    return {
-      differentPixels, maxChannelDelta, totalPixels: target.width * target.height,
-      sampleDifferences, actualDataUrl: target.toDataURL(),
-    };
-  }, { selector, expectedDataUrl });
-  if (difference.differentPixels) {
-    const actualDataUrl = difference.actualDataUrl;
-    const { actualDataUrl: _omitted, ...metrics } = difference;
-    await writeFile(join(artifacts, "pixel-difference-expected.png"),
-      Buffer.from(expectedDataUrl.split(",")[1], "base64"));
-    await writeFile(join(artifacts, "pixel-difference-actual.png"),
-      Buffer.from(actualDataUrl.split(",")[1], "base64"));
-    await writeFile(join(artifacts, "pixel-difference.json"), JSON.stringify(metrics, null, 2));
-  }
-  assert.equal(difference.differentPixels, 0,
-    "Canvas pixels differ for " + selector + ": " + JSON.stringify({
-      differentPixels: difference.differentPixels, maxChannelDelta: difference.maxChannelDelta,
-      totalPixels: difference.totalPixels, sampleDifferences: difference.sampleDifferences,
-    }));
+    const context = target.getContext("2d", { willReadFrequently: true });
+    if (!context || !crypto.subtle) throw new Error("Raw canvas pixel hashing unavailable");
+    const pixels = context.getImageData(0, 0, target.width, target.height).data;
+    const bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  }, selector);
 }
-
+const snapshot = () => pixelHash(".desk-paper canvas:not(.desk-preview)");
+const saved = () => page.evaluate(k => localStorage.getItem(k), key);
+async function expectCanvasPixels(selector, expectedHash) {
+  const actualHash = await pixelHash(selector);
+  assert.equal(actualHash, expectedHash,
+    "Raw RGBA pixels differ for " + selector + ": expected " + expectedHash + ", received " + actualHash);
+}
 async function waitCount(n) {
   await page.waitForFunction(({ key, n }) => {
     const value = JSON.parse(localStorage.getItem(key) || "[]");
