@@ -70,3 +70,13 @@ describe("portable session recording", () => {
     expect(() => decodeSessionFile(JSON.stringify(data), "blank")).toThrow();
   });
 });
+
+it("rejects compact files that expand into oversized single-frame geometry", () => {
+  const data = JSON.parse(encodeSessionFile("blank", recording()));
+  data.marks[0].points = Array.from({ length: 20000 }, () => [10, 10]);
+  data.frames = [data.frames[0]];
+  data.frames[0].layers[0].marks = Array.from({ length: 13 }, () => 0);
+  const raw = JSON.stringify(data);
+  expect(raw.length).toBeLessThan(MAX_SESSION_FILE_BYTES);
+  expect(() => decodeSessionFile(raw, "blank")).toThrow();
+});
