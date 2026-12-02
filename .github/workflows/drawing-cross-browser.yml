@@ -1,7 +1,13 @@
 name: Drawing cross-browser compatibility
 
 on:
+  # Run against the live site only after the corrected build is deployed.
   workflow_dispatch:
+    inputs:
+      verify_published:
+        description: 'Also verify the deployed kidzy.life build'
+        type: boolean
+        default: true
   pull_request:
     branches: [main]
     paths:
@@ -60,6 +66,7 @@ jobs:
           curl --fail --silent --max-time 30 http://127.0.0.1:4173/games/drawing?sheet=blank >/dev/null
           KIDZY_BROWSER_ARTIFACTS="$KIDZY_BROWSER_ARTIFACTS/local" node scripts/drawing-cross-browser.mjs
       - name: Verify published drawing compatibility
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_published }}
         env:
           KIDZY_BROWSER_URL: https://kidzy.life
         run: KIDZY_BROWSER_ARTIFACTS="$KIDZY_BROWSER_ARTIFACTS/published" node scripts/drawing-cross-browser.mjs

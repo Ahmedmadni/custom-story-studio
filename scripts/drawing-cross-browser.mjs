@@ -58,13 +58,23 @@ async function ready() {
   await session.getByRole("button", { name: "بدء تسجيل الرسم", exact: true }).waitFor();
 }
 async function stroke(fraction) {
-  await canvas.scrollIntoViewIfNeeded();
+  // A partially visible canvas satisfies scrollIntoViewIfNeeded, but a
+  // sticky header or clipped paper can still intercept the chosen stroke.
+  await canvas.evaluate(element => element.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const size = await canvas.boundingBox();
+  assert.ok(size);
+  await canvas.hover({ position: { x: size.width * .5, y: size.height * fraction } });
   const box = await canvas.boundingBox();
   assert.ok(box);
   const start = { x: box.x + box.width * .35, y: box.y + box.height * fraction };
   const end = { x: box.x + box.width * .65, y: start.y };
-  assert.ok(await canvas.evaluate((element, positions) =>
-    positions.every(p => document.elementFromPoint(p.x, p.y) === element), [start, end]), "Stroke path obstructed");
+  const blocked = await canvas.evaluate((element, positions) =>
+    positions.flatMap(p => {
+      const hit = document.elementFromPoint(p.x, p.y);
+      return hit === element ? [] : [{ ...p, target: hit?.tagName ?? null, className: hit?.getAttribute("class") ?? null }];
+    }), Array.from({ length: 7 }, (_, i) => ({ x: start.x + (end.x - start.x) * i / 6, y: start.y })));
+  assert.deepEqual(blocked, [], "Stroke path obstructed: " + JSON.stringify({ box, blocked }));
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 12 });
