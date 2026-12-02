@@ -66,7 +66,9 @@ jobs:
           curl --fail --silent --max-time 30 http://127.0.0.1:4173/games/drawing?sheet=blank >/dev/null
           KIDZY_BROWSER_ARTIFACTS="$KIDZY_BROWSER_ARTIFACTS/local" node scripts/drawing-cross-browser.mjs
       - name: Verify published drawing compatibility
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_published }}
+        # A test-only published-QA branch opts in to the live-site regression
+        # gate. Normal application PRs never test a not-yet-deployed build.
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.verify_published) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/kidzy-published-qa-')) }}
         env:
           KIDZY_BROWSER_URL: https://kidzy.life
         run: KIDZY_BROWSER_ARTIFACTS="$KIDZY_BROWSER_ARTIFACTS/published" node scripts/drawing-cross-browser.mjs
