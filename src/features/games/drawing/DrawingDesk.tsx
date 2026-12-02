@@ -698,11 +698,12 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     move(e);
     if (layerHistory.current) previewFrames.cancel();
     else if (usesWholeStroke(drag.mark)) {
-      // Commit the latest samples even when pointer-up precedes the next frame.
-      previewFrames.flush();
-      const preview = previewCanvas.current!;
-      e.currentTarget.getContext("2d")!.drawImage(preview, 0, 0);
-      preview.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
+      // The preview is transient. Commit with the same renderer used by redo,
+      // reload and playback; copying a premultiplied preview surface can round
+      // antialiased pixels differently on some browser engines.
+      previewFrames.cancel();
+      applyMark(e.currentTarget.getContext("2d")!, boundary.current, drag.mark);
+      previewCanvas.current!.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
     }
     active.current = null;
     const current = sessionRef.current;
