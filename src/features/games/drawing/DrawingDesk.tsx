@@ -363,6 +363,11 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
       sessionImportToken.current = null;
       previewFrames.cancel();
       active.current = null;
+      panning.current = null;
+      pendingTouch.current = null;
+      touches.current.clear();
+      gesture.current = null;
+      zoomAnchor.current = null;
       previewCanvasElement?.getContext("2d")?.clearRect(0, 0, PAPER, PAPER_HEIGHT);
     };
   }, [id, storageKey, attempt, previewFrames, layerRenderer]);
@@ -371,6 +376,43 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     const current = layerHistory.current;
     if (current && canvas.current) layerRenderer.render(canvas.current.getContext("2d")!, boundary.current, current.present, draft);
   }, [layerRenderer]);
+
+  // Roll back transient input, never committed history. Clear ownership before
+  // releasing capture because lostpointercapture may be delivered immediately.
+  const cancelInput = useCallback(() => {
+    const target = canvas.current;
+    const drag = active.current;
+    const pointerIds = new Set(touches.current.keys());
+    if (drag) pointerIds.add(drag.pointer);
+    if (panning.current) pointerIds.add(panning.current.pointer);
+    active.current = null;
+    panning.current = null;
+    pendingTouch.current = null;
+    touches.current.clear();
+    gesture.current = null;
+    zoomAnchor.current = null;
+    previewFrames.cancel();
+    previewCanvas.current?.getContext("2d")?.clearRect(0, 0, PAPER, PAPER_HEIGHT);
+    if (drag && target) {
+      if (layerHistory.current) redrawLayers();
+      else replay(target.getContext("2d")!, boundary.current, history.current.done);
+    }
+    for (const pointer of pointerIds) {
+      if (target?.hasPointerCapture(pointer)) target.releasePointerCapture(pointer);
+    }
+  }, [previewFrames, redrawLayers]);
+
+  useEffect(() => {
+    const onVisibility = () => { if (document.hidden) cancelInput(); };
+    window.addEventListener("blur", cancelInput);
+    window.addEventListener("pagehide", cancelInput);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", cancelInput);
+      window.removeEventListener("pagehide", cancelInput);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [cancelInput]);
 
   const captureSessionEdit = useCallback((stroke?: StrokeTiming) => {
     const current = sessionRef.current;
@@ -553,16 +595,23 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     const at = paperPoint(e, e.currentTarget.getBoundingClientRect());
     if (!at) return;
     if (e.pointerType !== "touch") {
+      if (e.pointerType === "pen" && e.isPrimary) {
+        lastPenAt.current = Date.now();
+        // A palm may contact the paper before the stylus. The pen must
+        // take priority over any uncommitted touch mark or touch gesture.
+        if (touches.current.size) cancelInput();
+      }
       if (active.current || panning.current) return;
       if (e.isPrimary) beginInput(e, at);
       return;
     }
-    if (active.current && !touches.current.has(active.current.pointer)) return;
+    if ((active.current && !touches.current.has(active.current.pointer)) ||
+        (panning.current && !touches.current.has(panning.current.pointer))) return;
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     e.currentTarget.setPointerCapture(e.pointerId);
     if (touches.current.size === 1) {
       pendingTouch.current = { pointer: e.pointerId, at };
-    } else if (touches.current.size === 2) {
+    } else if (touches.current.size === 2 && !gesture.current) {
       if (active.current) {
         previewFrames.cancel();
         if (layerHistory.current) redrawLayers();
@@ -688,11 +737,7 @@ export function DrawingDesk({ id, title }: { id: string; title: string }) {
     const drag = active.current;
     if (!drag || drag.pointer !== e.pointerId) return;
     if (e.type !== "pointerup") {
-      previewFrames.cancel();
-      active.current = null;
-      previewCanvas.current!.getContext("2d")!.clearRect(0, 0, PAPER, PAPER_HEIGHT);
-      if (layerHistory.current) redrawLayers();
-        else replay(e.currentTarget.getContext("2d")!, boundary.current, history.current.done);
+      cancelInput();
       return;
     }
     move(e);

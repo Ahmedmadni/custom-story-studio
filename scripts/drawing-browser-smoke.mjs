@@ -76,6 +76,65 @@ async function draw() {
   await page.mouse.up();
 }
 
+async function verifyGestureAndInterruption() {
+  const cdp = await context.newCDPSession(page);
+  const original = await page.evaluate(key => localStorage.getItem(key), storageKey);
+  // Compare full raw RGBA hashes without serializing millions of array entries.
+  const hash = () => canvas.evaluate(async element => {
+    const bytes = element.getContext("2d").getImageData(0, 0, element.width, element.height).data;
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).join(",");
+  });
+  const before = await hash();
+  const zoom = page.getByRole("group", { name: "تكبير الورقة" });
+  const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  try {
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    const path = await strokePath();
+    const mid = (path.start.x + path.end.x) / 2;
+    const half = (path.end.x - path.start.x) / 2;
+    const point = (id, fraction) => ({ id, x: mid + half * fraction, y: path.start.y });
+    const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    // Begin a touch stroke, then add a second finger. Pinch must roll back
+    // the draft rather than create a mark or alter the saved canvas.
+    await touch("touchStart", [point(1, -.5)]);
+    await touch("touchMove", [point(1, -.65)]);
+    await touch("touchStart", [point(1, -.65), point(2, .35)]);
+    await touch("touchMove", [point(1, -.95), point(2, .95)]);
+    await settle();
+    await page.waitForFunction(() => parseInt(document.querySelector(".desk-zoom span").textContent, 10) > 100);
+    await touch("touchEnd", []);
+    await settle();
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), original, "Pinch must not save a stroke");
+    assert.equal(await hash(), before, "Pinch must roll back the first touch draft");
+    // Repeatedly use the existing zoom-out control until back at 100%.
+    const out = zoom.getByRole("button").first();
+    for (let i = 0; i < 5 && await out.isEnabled(); i++) await out.click();
+    await zoom.getByText("100٪", { exact: true }).waitFor();
+
+    // A lifecycle interruption must discard a partial stroke and release
+    // pointer ownership, even if the original pointerup arrives later.
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+    const stroke = await strokePath();
+    await page.mouse.move(stroke.start.x, stroke.start.y);
+    await page.mouse.down();
+    await page.mouse.move(stroke.end.x, stroke.end.y, { steps: 5 });
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await page.mouse.up();
+    await settle();
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), original, "Interrupted draft must not save");
+    assert.equal(await hash(), before, "Interrupted draft must leave no pixels");
+    await draw();
+    await waitCount(2);
+    await undo.click();
+    await waitCount(1);
+    assert.equal(await hash(), before, "Drawing must recover after interruption");
+    console.log("Pinch rollback, zoom reset, simulated pagehide and resumed drawing passed.");
+  } finally {
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false }).catch(() => {});
+    await cdp.detach();
+  }
+}
+
 async function verifyTouchAndPen() {
   const cdp = await context.newCDPSession(page);
   try {
@@ -172,6 +231,7 @@ try {
   await page.getByRole("button", { name: "إعدادات الأداة", exact: true }).click();
   await page.getByRole("slider", { name: "سُمك القلم أو الفرشاة" }).waitFor();
   await page.getByRole("button", { name: "إغلاق الإعدادات" }).click();
+  await verifyGestureAndInterruption();
   await verifyTouchAndPen();
 
   // A new setting must affect future marks only, including after a reload.
