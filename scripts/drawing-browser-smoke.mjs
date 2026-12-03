@@ -253,8 +253,9 @@ async function verifyPalmPriorityAndDensePen() {
   await page.waitForTimeout(800);
   const settings = page.getByRole("button", { name: "إعدادات الأداة", exact: true });
   const close = page.getByRole("button", { name: "إغلاق الإعدادات" });
-  const penOnly = page.getByRole("button", { name: /الرسم بالقلم الإلكتروني فقط/ });
+  const penOnly = page.locator(".desk-pen-mode");
   await settings.click();
+  await penOnly.waitFor({ state: "visible" });
   assert.equal(await penOnly.getAttribute("aria-pressed"), "false");
   await penOnly.click();
   assert.equal(await penOnly.getAttribute("aria-pressed"), "true");
@@ -263,9 +264,12 @@ async function verifyPalmPriorityAndDensePen() {
   await settle();
   assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), original, "Pen-only mode must reject touch");
   assert.equal(await hash(), before, "Pen-only mode must not paint");
-  await settings.click();
-  await penOnly.click();
-  await close.click();
+  // Reset the persisted preference deterministically instead of reopening
+  // a transient Radix popover after synthetic pointer-capture events.
+  await page.evaluate(() => localStorage.setItem("kidzy:desk:pen-only:v1", "false"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await ready();
+  assert.equal(await page.evaluate(() => localStorage.getItem("kidzy:desk:pen-only:v1")), "false");
   for (const kind of ["pending", "active"]) {
     // Avoid masking the active-touch scenario with a preceding stylus cooldown.
     await page.waitForTimeout(800);
@@ -314,10 +318,48 @@ async function verifyPalmPriorityAndDensePen() {
     await undo.click();
     await waitCount(1);
     assert.equal(await hash(), before);
-    const evidence = { syntheticPalmOrdering: "pass", penOnly: "pass", emulatedPenMoves: 120, retainedSamples: mark.points.length,
-      elapsedMs: Date.now() - started, exactUndoRedo: "pass", physicalStylus: "not tested", memoryBenchmark: "not tested" };
+
+    // Sustained history/storage stress. performance.memory is Chromium-only
+    // telemetry, so it is recorded when available and never used as a flaky
+    // cross-run pass/fail threshold.
+    const heapBefore = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? null);
+    const stressStarted = Date.now();
+    const stressMarks = 20;
+    for (let i = 0; i < stressMarks; i++) {
+      await draw();
+      await waitCount(i + 2);
+    }
+    const stressHash = await hash();
+    const stressStorage = await page.evaluate(key => localStorage.getItem(key) || "", storageKey);
+    assert.equal(await count(), stressMarks + 1, "All sustained drawing marks must persist");
+    const heapAfter = await page.evaluate(() => performance.memory?.usedJSHeapSize ?? null);
+    const canvasBytes = await canvas.evaluate(element => element.width * element.height * 4);
+    for (let i = stressMarks - 1; i >= 0; i--) {
+      await undo.click();
+      await waitCount(i + 1);
+    }
+    assert.equal(await hash(), before, "Undoing the stress session must restore exact original pixels");
+    for (let i = 0; i < stressMarks; i++) {
+      await redo.click();
+      await waitCount(i + 2);
+    }
+    assert.equal(await hash(), stressHash, "Redoing the stress session must reproduce exact pixels");
+    for (let i = stressMarks - 1; i >= 0; i--) {
+      await undo.click();
+      await waitCount(i + 1);
+    }
+    assert.equal(await hash(), before, "Stress cleanup must restore the baseline");
+    const evidence = {
+      syntheticPalmOrdering: "pass", penOnly: "pass", emulatedPenMoves: 120,
+      retainedSamples: mark.points.length, densePenElapsedMs: Date.now() - started,
+      exactUndoRedo: "pass", stressMarks, stressElapsedMs: Date.now() - stressStarted,
+      stressStorageBytes: Buffer.byteLength(stressStorage, "utf8"), canvasRgbaBytes: canvasBytes,
+      jsHeapBeforeBytes: heapBefore, jsHeapAfterBytes: heapAfter,
+      jsHeapDeltaBytes: heapBefore !== null && heapAfter !== null ? heapAfter - heapBefore : null,
+      physicalStylus: "not tested", nativeCanvasMemory: "not measurable through this browser API",
+    };
     await writeFile(join(artifacts, "pen-input-evidence.json"), JSON.stringify(evidence, null, 2));
-    console.log("Dense pen input and exact undo/redo passed:", JSON.stringify(evidence));
+    console.log("Palm ordering, dense pen input, 20-mark stress and exact undo/redo passed:", JSON.stringify(evidence));
   } finally {
     await cdp.detach();
   }
