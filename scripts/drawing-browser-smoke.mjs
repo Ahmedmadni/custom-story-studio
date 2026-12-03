@@ -184,6 +184,145 @@ async function verifyTouchAndPen() {
   }
 }
 
+async function verifyPalmPriorityAndDensePen() {
+  const original = await page.evaluate(key => localStorage.getItem(key), storageKey);
+  const hash = () => canvas.evaluate(async element => {
+    const data = element.getContext("2d").getImageData(0, 0, element.width, element.height).data;
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data))).join(",");
+  });
+  const before = await hash();
+  const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  // The browser's CDP touch and mouse-emulation paths do not guarantee
+  // simultaneous independent pen/touch streams. Test the exact React pointer
+  // event ordering with synthetic DOM events and a scoped capture shim.
+  // Real pressure/dense input is exercised independently via CDP below.
+  async function scenario(kind) {
+    const path = await strokePath();
+    return canvas.evaluate((element, { path, kind }) => {
+      const captures = new Set();
+      const names = ["setPointerCapture", "hasPointerCapture", "releasePointerCapture"];
+      const descriptors = names.map(name => Object.getOwnPropertyDescriptor(element, name));
+      const methods = [
+        id => captures.add(id),
+        id => captures.has(id),
+        id => captures.delete(id),
+      ];
+      try {
+        names.forEach((name, i) => Object.defineProperty(element, name, { configurable: true, value: methods[i] }));
+        const emit = (type, pointerType, pointerId, fraction, pressure = .5) => {
+          element.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, cancelable: true, pointerType, pointerId,
+            isPrimary: true, button: type === "pointermove" ? -1 : 0,
+            buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1,
+            pressure, clientX: path.start.x + (path.end.x - path.start.x) * fraction,
+            clientY: path.start.y,
+          }));
+          // Browsers implicitly release capture at the end of a pointer.
+          if (type === "pointerup" || type === "pointercancel") captures.delete(pointerId);
+        };
+        if (kind === "touch-only") {
+          emit("pointerdown", "touch", 801, .1);
+          emit("pointermove", "touch", 801, .25);
+          emit("pointerup", "touch", 801, .3, 0);
+        } else {
+          // A finger/palm either waits pending or has already drawn a draft.
+          emit("pointerdown", "touch", 801, .1);
+          if (kind === "active") emit("pointermove", "touch", 801, .2);
+          emit("pointerdown", "pen", 901, .35, .25);
+          const palmReleased = !captures.has(801);
+          emit("pointermove", "touch", 801, .3);
+          emit("pointerdown", "touch", 802, .15);
+          emit("pointermove", "touch", 802, .2);
+          emit("pointermove", "pen", 901, .7, .8);
+          emit("pointerup", "touch", 801, .3, 0);
+          emit("pointerup", "touch", 802, .2, 0);
+          emit("pointerup", "pen", 901, .9, 0);
+          return { palmReleased, remainingCaptures: captures.size };
+        }
+        return { remainingCaptures: captures.size };
+      } finally {
+        names.forEach((name, i) => {
+          if (descriptors[i]) Object.defineProperty(element, name, descriptors[i]);
+          else delete element[name];
+        });
+      }
+    }, { path, kind });
+  }
+  // Wait out the previous test's intentional 750ms pen rejection window so
+  // the pen-only mode is tested independently of that window.
+  await page.waitForTimeout(800);
+  const settings = page.getByRole("button", { name: "إعدادات الأداة", exact: true });
+  const close = page.getByRole("button", { name: "إغلاق الإعدادات" });
+  const penOnly = page.getByRole("button", { name: /الرسم بالقلم الإلكتروني فقط/ });
+  await settings.click();
+  assert.equal(await penOnly.getAttribute("aria-pressed"), "false");
+  await penOnly.click();
+  assert.equal(await penOnly.getAttribute("aria-pressed"), "true");
+  await close.click();
+  await scenario("touch-only");
+  await settle();
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), original, "Pen-only mode must reject touch");
+  assert.equal(await hash(), before, "Pen-only mode must not paint");
+  await settings.click();
+  await penOnly.click();
+  await close.click();
+  for (const kind of ["pending", "active"]) {
+    // Avoid masking the active-touch scenario with a preceding stylus cooldown.
+    await page.waitForTimeout(800);
+    const result = await scenario(kind);
+    assert.deepEqual(result, { palmReleased: true, remainingCaptures: 0 }, "Input ownership must return to neutral");
+    await waitCount(2);
+    const mark = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).at(-1), storageKey);
+    assert.ok(mark.pressures?.length >= 2, "Only the stylus stroke may be committed");
+    assert.equal(mark.pressures.length, mark.points.length);
+    assert.ok(Math.min(...mark.pressures) < .4 && Math.max(...mark.pressures) > .6);
+    const penHash = await hash();
+    assert.notEqual(penHash, before);
+    await scenario("touch-only");
+    await settle();
+    assert.equal(await count(), 2, "Immediate post-pen palm contact must be rejected");
+    assert.equal(await hash(), penHash);
+    await undo.click();
+    await waitCount(1);
+    assert.equal(await hash(), before, "Undo must restore exact original pixels after palm/pen overlap");
+  }
+  console.log("Synthetic palm ordering, pen-only mode and post-pen rejection passed.");
+  // Genuine browser-generated pen events: exercise a sustained variable
+  // pressure stream, then compare exact pixels before/after undo and redo.
+  const cdp = await context.newCDPSession(page);
+  try {
+    const path = await strokePath();
+    const started = Date.now();
+    const at = fraction => ({ x: path.start.x + (path.end.x - path.start.x) * fraction, y: path.start.y });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at(0), pointerType: "pen", button: "left", buttons: 1, clickCount: 1, force: .2 });
+    for (let i = 1; i <= 120; i++) {
+      await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at(i / 120), pointerType: "pen", button: "left", buttons: 1, force: .2 + .6 * (i / 120) });
+    }
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at(1), pointerType: "pen", button: "left", buttons: 0, clickCount: 1, force: 0 });
+    await waitCount(2);
+    const mark = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).at(-1), storageKey);
+    assert.ok(mark.points.length >= 30, "Dense pen input must preserve a substantial sample stream");
+    assert.equal(mark.pressures.length, mark.points.length);
+    assert.ok(Math.min(...mark.pressures) < .35 && Math.max(...mark.pressures) > .65);
+    const dense = await hash();
+    await undo.click();
+    await waitCount(1);
+    assert.equal(await hash(), before);
+    await redo.click();
+    await waitCount(2);
+    assert.equal(await hash(), dense, "Dense pen redo must match the original pixels");
+    await undo.click();
+    await waitCount(1);
+    assert.equal(await hash(), before);
+    const evidence = { syntheticPalmOrdering: "pass", penOnly: "pass", emulatedPenMoves: 120, retainedSamples: mark.points.length,
+      elapsedMs: Date.now() - started, exactUndoRedo: "pass", physicalStylus: "not tested", memoryBenchmark: "not tested" };
+    await writeFile(join(artifacts, "pen-input-evidence.json"), JSON.stringify(evidence, null, 2));
+    console.log("Dense pen input and exact undo/redo passed:", JSON.stringify(evidence));
+  } finally {
+    await cdp.detach();
+  }
+}
+
 async function download(button, filename, magic) {
   const pending = page.waitForEvent("download");
   await button.click();
@@ -233,6 +372,7 @@ try {
   await page.getByRole("button", { name: "إغلاق الإعدادات" }).click();
   await verifyGestureAndInterruption();
   await verifyTouchAndPen();
+  await verifyPalmPriorityAndDensePen();
 
   // A new setting must affect future marks only, including after a reload.
   const calligraphy = page.getByRole("button", { name: "خط عربي", exact: true });
