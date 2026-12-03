@@ -24,7 +24,14 @@ permissions:
 jobs:
   drawing-engine:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Match the exact Playwright package version below. The official image
+    # already contains browser binaries and OS libraries; no apt downloads.
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
@@ -35,39 +42,56 @@ jobs:
       KIDZY_BROWSER_ENGINE: ${{ matrix.engine }}
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-      - name: Configure runner paths
+      - name: Install pinned Bun and Playwright API without OS packages
         run: |
-          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/kidzy-browser/node_modules/playwright" >> "$GITHUB_ENV"
+          # The container has Node/npm but does not ship unzip, which
+          # setup-bun requires. npm supplies Bun's platform binary directly.
+          npm install --prefix "$RUNNER_TEMP/kidzy-tools" --no-save --package-lock=false bun@1.4.5 playwright@1.56.1
+          "$RUNNER_TEMP/kidzy-tools/node_modules/.bin/bun" --version
+          echo "$RUNNER_TEMP/kidzy-tools/node_modules/.bin" >> "$GITHUB_PATH"
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/kidzy-tools/node_modules/playwright" >> "$GITHUB_ENV"
           echo "KIDZY_BROWSER_ARTIFACTS=$RUNNER_TEMP/kidzy-cross-browser" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=/ms-playwright" >> "$GITHUB_ENV"
       - name: Install dependencies and check script
         run: |
           bun install --frozen-lockfile
           node --check scripts/drawing-cross-browser.mjs
-      - name: Install pinned browser engine
+      - name: Verify preinstalled engine can launch
+        # GitHub mounts /github/home under a different UID. Firefox refuses
+        # to run as root with another user's HOME. Use the container HOME
+        # only for browser execution, without disabling any sandbox checks.
+        env:
+          HOME: /root
         run: |
-          npm install --prefix "$RUNNER_TEMP/kidzy-browser" --no-save --package-lock=false playwright@1.56.1
-          node "$RUNNER_TEMP/kidzy-browser/node_modules/playwright/cli.js" install --with-deps "$KIDZY_BROWSER_ENGINE"
+          node -e 'const p = require(process.env.PLAYWRIGHT_MODULE); const fs = require("node:fs"); const engine = p[process.env.KIDZY_BROWSER_ENGINE]; fs.accessSync(engine.executablePath(), fs.constants.X_OK); (async () => { const browser = await engine.launch({ headless: true }); try { console.log("Preinstalled engine version: " + browser.version()); } finally { await browser.close(); } })().catch(error => { console.error(error); process.exitCode = 1; });'
       - name: Verify local drawing compatibility
+        env:
+          HOME: /root
         shell: bash
         run: |
           mkdir -p "$KIDZY_BROWSER_ARTIFACTS"
           bun run dev --host 127.0.0.1 --port 4173 --strictPort > "$KIDZY_BROWSER_ARTIFACTS/server.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 90); do
-            if curl --fail --silent --max-time 5 http://127.0.0.1:4173/games/drawing?sheet=blank >/dev/null; then
-              break
-            fi
-            sleep 2
-          done
-          curl --fail --silent --max-time 30 http://127.0.0.1:4173/games/drawing?sheet=blank >/dev/null
+          node --input-type=module -e '
+            for (let attempt = 0; attempt < 90; attempt++) {
+              try {
+                const response = await fetch("http://127.0.0.1:4173/games/drawing?sheet=blank", { signal: AbortSignal.timeout(5000) });
+                await response.body?.cancel();
+                if (response.ok) process.exit(0);
+              } catch {}
+              await new Promise(resolve => setTimeout(resolve, 2000));
+            }
+            console.error("Local drawing server did not become ready");
+            process.exit(1);
+          '
           KIDZY_BROWSER_ARTIFACTS="$KIDZY_BROWSER_ARTIFACTS/local" node scripts/drawing-cross-browser.mjs
       - name: Verify published drawing compatibility
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.verify_published }}
+        # A test-only published-QA branch opts in to the live-site regression
+        # gate. Normal application PRs never test a not-yet-deployed build.
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.verify_published) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/kidzy-published-qa-')) }}
         env:
+          HOME: /root
           KIDZY_BROWSER_URL: https://kidzy.life
         run: KIDZY_BROWSER_ARTIFACTS="$KIDZY_BROWSER_ARTIFACTS/published" node scripts/drawing-cross-browser.mjs
       - name: Upload compatibility evidence
