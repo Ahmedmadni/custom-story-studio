@@ -220,7 +220,12 @@ async function verifyPalmPriorityAndDensePen() {
           // Browsers implicitly release capture at the end of a pointer.
           if (type === "pointerup" || type === "pointercancel") captures.delete(pointerId);
         };
-        if (kind === "touch-only") {
+        if (kind === "pen-cancel") {
+          emit("pointerdown", "pen", 903, .1, .25);
+          emit("pointermove", "pen", 903, .6, .8);
+          emit("pointercancel", "pen", 903, .6, 0);
+          return { remainingCaptures: captures.size };
+        } else if (kind === "touch-only") {
           emit("pointerdown", "touch", 801, .1);
           emit("pointermove", "touch", 801, .25);
           emit("pointerup", "touch", 801, .3, 0);
@@ -270,6 +275,15 @@ async function verifyPalmPriorityAndDensePen() {
   await page.reload({ waitUntil: "domcontentloaded" });
   await ready();
   assert.equal(await page.evaluate(() => localStorage.getItem("kidzy:desk:pen-only:v1")), "false");
+  // A canceled stylus gesture must discard its preview, release pointer
+  // ownership, and leave the previously committed drawing byte-for-byte intact.
+  const canceledPen = await scenario("pen-cancel");
+  assert.deepEqual(canceledPen, { remainingCaptures: 0 });
+  await settle();
+  assert.equal(await count(), 1, "Canceled stylus input must not commit a mark");
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), storageKey), original);
+  assert.equal(await hash(), before, "Canceled stylus input must restore exact original pixels");
+  await page.waitForTimeout(800);
   for (const kind of ["pending", "active"]) {
     // Avoid masking the active-touch scenario with a preceding stylus cooldown.
     await page.waitForTimeout(800);
