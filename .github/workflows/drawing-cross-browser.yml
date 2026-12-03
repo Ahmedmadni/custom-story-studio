@@ -57,9 +57,16 @@ jobs:
           bun install --frozen-lockfile
           node --check scripts/drawing-cross-browser.mjs
       - name: Verify preinstalled engine can launch
+        # GitHub mounts /github/home under a different UID. Firefox refuses
+        # to run as root with another user's HOME. Use the container HOME
+        # only for browser execution, without disabling any sandbox checks.
+        env:
+          HOME: /root
         run: |
           node -e 'const p = require(process.env.PLAYWRIGHT_MODULE); const fs = require("node:fs"); const engine = p[process.env.KIDZY_BROWSER_ENGINE]; fs.accessSync(engine.executablePath(), fs.constants.X_OK); (async () => { const browser = await engine.launch({ headless: true }); try { console.log("Preinstalled engine version: " + browser.version()); } finally { await browser.close(); } })().catch(error => { console.error(error); process.exitCode = 1; });'
       - name: Verify local drawing compatibility
+        env:
+          HOME: /root
         shell: bash
         run: |
           mkdir -p "$KIDZY_BROWSER_ARTIFACTS"
@@ -84,6 +91,7 @@ jobs:
         # gate. Normal application PRs never test a not-yet-deployed build.
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.verify_published) || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/kidzy-published-qa-')) }}
         env:
+          HOME: /root
           KIDZY_BROWSER_URL: https://kidzy.life
         run: KIDZY_BROWSER_ARTIFACTS="$KIDZY_BROWSER_ARTIFACTS/published" node scripts/drawing-cross-browser.mjs
       - name: Upload compatibility evidence
