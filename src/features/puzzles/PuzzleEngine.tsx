@@ -704,10 +704,6 @@ export function PuzzleEngine({ puzzle, onComplete }: { puzzle: PuzzleDef; onComp
 
   const restart = () => setSessionId((x) => x + 1);
 
-  if (puzzle.engine === "memory_pairs") {
-    return <MemoryPairs key={sessionId} onDone={(stars) => { onComplete(stars); setSessionId((x) => x + 1); }} />;
-  }
-
   const builders: Record<string, () => ChoiceRound> = {
     counting: buildCounting,
     odd_one_out: buildOddOneOut,
@@ -734,6 +730,7 @@ export function PuzzleEngine({ puzzle, onComplete }: { puzzle: PuzzleDef; onComp
   const build = builders[puzzle.engine] ?? buildLogic;
   // توليد جولات فريدة: نخلط بين AI rounds والبنك الثابت لمنع التكرار
   const rounds = useMemo(() => {
+    if (puzzle.engine === "memory_pairs") return [];
     const out: ChoiceRound[] = [...aiRounds];
     const seenCorrect = new Set<string>(aiRounds.map((r) => r.correct));
     let attempts = 0;
@@ -747,7 +744,11 @@ export function PuzzleEngine({ puzzle, onComplete }: { puzzle: PuzzleDef; onComp
     }
     while (out.length < total) out.push(build());
     return shuffle(out).slice(0, total);
-  }, [sessionId, total, build, aiRounds]);
+  }, [sessionId, total, build, aiRounds, puzzle.engine]);
+
+  if (puzzle.engine === "memory_pairs") {
+    return <MemoryPairs key={sessionId} onDone={(stars) => { onComplete(stars); setSessionId((x) => x + 1); }} />;
+  }
 
   return <ChoiceGame key={sessionId} rounds={rounds} total={total} onComplete={onComplete} onRetry={restart} />;
 }
