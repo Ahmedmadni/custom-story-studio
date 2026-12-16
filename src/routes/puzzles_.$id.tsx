@@ -38,8 +38,11 @@ function PuzzleDetailPage() {
   const { id } = Route.useParams();
   const puzzle = getPuzzleById(id);
   const navigate = useNavigate();
-  const [playing, setPlaying] = useState(false);
-  const { progress, recordCompletion } = usePuzzleProgress(puzzle?.id ?? "");
+  const [playingSession, setPlayingSession] = useState("");
+  const [saveFailure, setSaveFailure] = useState("");
+  const { progress, recordCompletion, authLoading, scope } = usePuzzleProgress(puzzle?.id ?? "");
+  const playKey = `${scope}/${id}`;
+  const playing = playingSession === playKey;
 
   if (!puzzle) {
     return (
@@ -112,7 +115,8 @@ function PuzzleDetailPage() {
               <Button
                 size="lg"
                 className="min-h-12 w-full touch-manipulation rounded-full text-lg sm:w-auto"
-                onClick={() => setPlaying(true)}
+                disabled={authLoading}
+                onClick={() => { setSaveFailure(""); setPlayingSession(playKey); }}
               >
                 <Play className="me-1 h-5 w-5" /> ابدأ اللعب
               </Button>
@@ -121,7 +125,7 @@ function PuzzleDetailPage() {
                 size="lg"
                 variant="outline"
                 className="min-h-12 w-full touch-manipulation rounded-full sm:w-auto"
-                onClick={() => setPlaying(false)}
+                onClick={() => setPlayingSession("")}
               >
                 إنهاء الجلسة
               </Button>
@@ -134,13 +138,18 @@ function PuzzleDetailPage() {
           </div>
         </div>
 
+        {saveFailure === playKey && (
+          <p role="status" className="mt-2 text-sm text-destructive">تعذر حفظ نتيجة اللغز.</p>
+        )}
+
         {/* Game area */}
         {playing && (
           <div className="mt-6">
             <PuzzleEngine
+              key={playKey}
               puzzle={puzzle}
               onComplete={(stars) => {
-                void recordCompletion(stars);
+                void recordCompletion(stars).catch(() => setSaveFailure(playKey));
               }}
             />
           </div>

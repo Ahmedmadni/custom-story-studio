@@ -141,7 +141,7 @@ export const recordPuzzleCompletion = createServerFn({ method: "POST" })
       stars: bestScore,
       bestScore,
       attempts: roundsPlayed,
-      completed: bestScore > 0,
+      completed: roundsPlayed > 0,
       lastPlayedAt,
     };
   });

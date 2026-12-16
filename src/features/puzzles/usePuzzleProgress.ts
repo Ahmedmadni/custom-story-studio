@@ -1,149 +1,115 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { recordPuzzleCompletion as recordPuzzleCompletionServer } from "@/features/games/progress.functions";
+import {
+  emptyProgress,
+  readGuestPuzzleProgress,
+  recordGuestPuzzleCompletion,
+  visiblePuzzleProgress,
+  type ProgressMap,
+} from "./puzzle-progress";
 
-const STORAGE_KEY = "hekayati_puzzle_progress_v1";
+const guestStorage = {
+  getItem: (key: string) => window.localStorage.getItem(key),
+  setItem: (key: string, value: string) => window.localStorage.setItem(key, value),
+};
 
-export interface PuzzleProgress {
-  puzzleId: string;
-  stars: number; // 0..3 (best)
-  bestScore: number;
-  attempts: number;
-  completed: boolean;
-  lastPlayedAt: string;
-}
+function usePuzzleProgressSnapshot(puzzleId?: string) {
+  const { user, loading: authLoading } = useAuth();
+  const userId = user?.id;
+  const scope = authLoading ? "pending" : userId ? `user:${userId}` : "guest";
+  const [snapshot, setSnapshot] = useState({ scope: "pending", progress: {} as ProgressMap });
+  const [loadedScope, setLoadedScope] = useState("");
+  const fetchGeneration = useRef(0);
+  const mutationRevision = useRef(0);
+  const progress = visiblePuzzleProgress(snapshot, scope);
 
-type ProgressMap = Record<string, PuzzleProgress>;
+  useEffect(() => {
+    if (authLoading) return;
+    const generation = ++fetchGeneration.current;
+    const revision = mutationRevision.current;
+    const invalidate = () => { ++fetchGeneration.current; };
+    if (!userId) {
+      setSnapshot({ scope, progress: readGuestPuzzleProgress(guestStorage) });
+      setLoadedScope(scope);
+      return invalidate;
+    }
 
-function readLocal(): ProgressMap {
-  if (typeof window === "undefined") return {};
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") as ProgressMap;
-  } catch {
-    return {};
-  }
-}
+    void (async () => {
+      try {
+        const query = supabase
+          .from("game_progress")
+          .select("game_key, best_score, rounds_played, last_played_at")
+          .eq("user_id", userId);
+        const { data } = await (puzzleId === undefined
+          ? query.like("game_key", "puzzle_%")
+          : query.eq("game_key", `puzzle_${puzzleId}`));
+        if (generation !== fetchGeneration.current || revision !== mutationRevision.current || !data) return;
+        const next: ProgressMap = Object.fromEntries(data.flatMap((row) => {
+          if (!row.game_key.startsWith("puzzle_")) return [];
+          const id = row.game_key.slice("puzzle_".length);
+          const stars = row.best_score ?? 0;
+          const attempts = row.rounds_played ?? 0;
+          return [[id, {
+            puzzleId: id, stars, bestScore: stars, attempts,
+            completed: attempts > 0, lastPlayedAt: row.last_played_at ?? "",
+          }]];
+        }));
+        setSnapshot({ scope, progress: next });
+      } catch {
+        // Fail closed: never substitute guest or another account's results.
+      } finally {
+        if (generation === fetchGeneration.current) setLoadedScope(scope);
+      }
+    })();
+    return invalidate;
+  }, [authLoading, userId, puzzleId, scope]);
 
-function writeLocal(map: ProgressMap) {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
-}
-
-function gameKey(id: string) {
-  return `puzzle_${id}`;
+  return {
+    scope, progress, userId, authLoading,
+    loading: authLoading || loadedScope !== scope,
+    setSnapshot, setLoadedScope, fetchGeneration, mutationRevision,
+  };
 }
 
 export function useAllPuzzleProgress() {
-  const { user } = useAuth();
-  const [map, setMap] = useState<ProgressMap>({});
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const local = readLocal();
-    setMap(local);
-    if (!user) {
-      setLoading(false);
-      return;
-    }
-    void (async () => {
-      const { data } = await supabase
-        .from("game_progress")
-        .select("game_key, score, best_score, rounds_played, last_played_at")
-        .eq("user_id", user.id)
-        .like("game_key", "puzzle_%");
-      if (data) {
-        const merged: ProgressMap = { ...local };
-        for (const row of data) {
-          const id = (row.game_key as string).replace(/^puzzle_/, "");
-          merged[id] = {
-            puzzleId: id,
-            stars: row.best_score ?? 0,
-            bestScore: row.best_score ?? 0,
-            attempts: row.rounds_played ?? 0,
-            completed: (row.best_score ?? 0) > 0,
-            lastPlayedAt: (row.last_played_at as string) ?? new Date().toISOString(),
-          };
-        }
-        setMap(merged);
-        writeLocal(merged);
-      }
-      setLoading(false);
-    })();
-  }, [user]);
-
-  return { progress: map, loading, isSignedIn: !!user };
+  const { progress, loading, userId } = usePuzzleProgressSnapshot();
+  return { progress, loading, isSignedIn: Boolean(userId) };
 }
 
 export function usePuzzleProgress(puzzleId: string) {
-  const { user } = useAuth();
+  const { scope, progress, userId, authLoading, setSnapshot, setLoadedScope, fetchGeneration, mutationRevision } =
+    usePuzzleProgressSnapshot(puzzleId);
   const recordCompletionServer = useServerFn(recordPuzzleCompletionServer);
-  const [progress, setProgress] = useState<PuzzleProgress>(() => {
-    const local = readLocal();
-    return (
-      local[puzzleId] ?? {
-        puzzleId,
-        stars: 0,
-        bestScore: 0,
-        attempts: 0,
-        completed: false,
-        lastPlayedAt: new Date().toISOString(),
-      }
-    );
-  });
-
-  useEffect(() => {
-    if (!user || !puzzleId) return;
-    void (async () => {
-      const { data } = await supabase
-        .from("game_progress")
-        .select("score, best_score, rounds_played, last_played_at")
-        .eq("user_id", user.id)
-        .eq("game_key", gameKey(puzzleId))
-        .maybeSingle();
-      if (data) {
-        const next: PuzzleProgress = {
-          puzzleId,
-          stars: data.best_score ?? 0,
-          bestScore: data.best_score ?? 0,
-          attempts: data.rounds_played ?? 0,
-          completed: (data.best_score ?? 0) > 0,
-          lastPlayedAt: (data.last_played_at as string) ?? new Date().toISOString(),
-        };
-        setProgress(next);
-        const local = readLocal();
-        local[puzzleId] = next;
-        writeLocal(local);
-      }
-    })();
-  }, [user, puzzleId]);
 
   async function recordCompletion(stars: number) {
+    if (authLoading || !puzzleId || !Number.isFinite(stars)) return;
     const safeStars = Math.max(0, Math.min(3, Math.round(stars)));
-    let next: PuzzleProgress;
 
-    if (user && puzzleId) {
+    if (userId) {
+      const generation = fetchGeneration.current;
       const saved = await recordCompletionServer({ data: { puzzleId, stars: safeStars } });
-      next = { puzzleId, ...saved };
+      if (generation !== fetchGeneration.current) return;
+      // An earlier read or mutation cannot overwrite the completed result.
+      ++mutationRevision.current;
+      const next = { puzzleId, ...saved, completed: saved.attempts > 0 };
+      setSnapshot((state) => {
+        const current = visiblePuzzleProgress(state, scope);
+        if ((current[puzzleId]?.attempts ?? 0) > next.attempts) return state;
+        return { scope, progress: { ...current, [puzzleId]: next } };
+      });
+      setLoadedScope(scope);
     } else {
-      next = {
-        puzzleId,
-        stars: Math.max(progress.stars, safeStars),
-        bestScore: Math.max(progress.bestScore, safeStars),
-        attempts: progress.attempts + 1,
-        completed: true,
-        lastPlayedAt: new Date().toISOString(),
-      };
+      const next = recordGuestPuzzleCompletion(guestStorage, progress, puzzleId, safeStars);
+      setSnapshot({ scope, progress: next });
     }
-
-    setProgress(next);
-    const local = readLocal();
-    local[puzzleId] = next;
-    writeLocal(local);
-    return next;
   }
 
-  return { progress, recordCompletion, isSignedIn: !!user };
+  return {
+    progress: Object.hasOwn(progress, puzzleId) ? progress[puzzleId] : emptyProgress(puzzleId),
+    recordCompletion, isSignedIn: Boolean(userId), authLoading, scope,
+  };
 }
