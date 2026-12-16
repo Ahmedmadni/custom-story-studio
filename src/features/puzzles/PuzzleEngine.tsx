@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Lightbulb, RotateCcw, Sparkles, Trophy, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
@@ -12,6 +12,7 @@ import {
   playWrong,
   setSfxEnabled,
 } from "./sounds";
+import { choiceCompletionStars } from "./choice-completion";
 import { generateExtraRounds, type AiRound } from "./puzzles.functions";
 
 // ---------- Expanded content pools (more variety = less repetition) ----------
@@ -185,22 +186,26 @@ type ChoiceRound = {
 };
 
 function ChoiceGame({
-  rounds, total, onDone,
-}: { rounds: ChoiceRound[]; total: number; onDone: (score: number) => void }) {
+  rounds, total, onComplete, onRetry,
+}: { rounds: ChoiceRound[]; total: number; onComplete: (stars: number) => void; onRetry: () => void }) {
   const [i, setI] = useState(0);
   const [score, setScore] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
   const [revealHint, setRevealHint] = useState(false);
   const current = rounds[i];
+  const nextRound = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   useEffect(() => { setPicked(null); setRevealHint(false); }, [i]);
 
   if (i >= total) {
-    return <ResultScreen score={score} total={total} onRetry={() => onDone(score)} />;
+    return <ResultScreen score={score} total={total} onRetry={onRetry} />;
   }
 
   function pick(key: string) {
-    if (picked) return;
+    if (nextRound.current !== i) return;
+    nextRound.current = i + 1;
     setPicked(key);
     const ok = key === current.correct;
     if (ok) {
@@ -211,7 +216,9 @@ function ChoiceGame({
       playWrong();
       toast.error("حاول مرة أخرى");
     }
-    setTimeout(() => setI((x) => x + 1), 800);
+    const stars = choiceCompletionStars(nextRound.current, total, score + Number(ok));
+    if (stars !== undefined) onComplete(stars);
+    timer.current = setTimeout(() => setI(i + 1), 800);
   }
 
   return (
@@ -219,7 +226,7 @@ function ChoiceGame({
       <ToolBar
         round={i} total={total} score={score}
         onHint={current.hint ? () => { setRevealHint(true); toast(current.hint!); } : undefined}
-        onRetry={() => onDone(score)}
+        onRetry={onRetry}
       />
       <div className="rounded-3xl bg-card p-6 shadow-lg">
         <div className="mb-4 text-center font-display text-2xl font-bold">
@@ -695,12 +702,7 @@ export function PuzzleEngine({ puzzle, onComplete }: { puzzle: PuzzleDef; onComp
     };
   }, [puzzle.engine, sessionId]);
 
-  function handleDone(score: number) {
-    const ratio = score / Math.max(1, total);
-    const stars = ratio >= 0.85 ? 3 : ratio >= 0.6 ? 2 : ratio > 0 ? 1 : 0;
-    onComplete(stars);
-    setSessionId((x) => x + 1);
-  }
+  const restart = () => setSessionId((x) => x + 1);
 
   if (puzzle.engine === "memory_pairs") {
     return <MemoryPairs key={sessionId} onDone={(stars) => { onComplete(stars); setSessionId((x) => x + 1); }} />;
@@ -747,6 +749,6 @@ export function PuzzleEngine({ puzzle, onComplete }: { puzzle: PuzzleDef; onComp
     return shuffle(out).slice(0, total);
   }, [sessionId, total, build, aiRounds]);
 
-  return <ChoiceGame key={sessionId} rounds={rounds} total={total} onDone={handleDone} />;
+  return <ChoiceGame key={sessionId} rounds={rounds} total={total} onComplete={onComplete} onRetry={restart} />;
 }
 
