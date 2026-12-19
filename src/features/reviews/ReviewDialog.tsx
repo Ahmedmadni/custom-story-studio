@@ -62,7 +62,7 @@ export function ReviewDialog({
                 type="button"
                 onClick={() => setRating(n)}
                 aria-label={`${n} نجوم`}
-                className="p-1"
+                className="grid h-11 w-11 place-items-center"
               >
                 <Star
                   className={cn(

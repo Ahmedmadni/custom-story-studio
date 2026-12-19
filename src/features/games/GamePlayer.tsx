@@ -231,7 +231,7 @@ function ColoringGame({ ageGroup }: Props) {
             <button
               key={c.hex}
               onClick={() => setColor(c.hex)}
-              className={`h-8 w-8 rounded-full border-4 transition-transform hover:scale-110 ${color === c.hex ? "border-foreground" : "border-card"}`}
+              className={`h-11 w-11 rounded-full border-4 transition-transform hover:scale-110 ${color === c.hex ? "border-foreground" : "border-card"}`}
               style={{ backgroundColor: c.hex }}
               aria-label={c.name}
             />

@@ -40,7 +40,7 @@ function LanguageToggle({ className = "" }: { className?: string }) {
       onClick={toggleLang}
       aria-label={t("lang.toggleAria")}
       title={t("lang.toggleAria")}
-      className={`inline-flex items-center gap-1.5 rounded-full border-2 border-border px-3 py-1.5 text-xs font-extrabold transition-colors hover:bg-secondary ${className}`}
+      className={`inline-flex min-h-11 min-w-11 items-center gap-1.5 rounded-full border-2 border-border px-3 py-1.5 text-xs font-extrabold transition-colors hover:bg-secondary ${className}`}
     >
       <Languages className="h-4 w-4" />
       <span>{t("lang.toggle")}</span>
@@ -99,7 +99,7 @@ export function Header() {
   return (
     <header className="sticky top-0 z-50 border-b border-border/60 bg-card/80 backdrop-blur-xl no-print">
       <div className="container mx-auto flex h-16 items-center justify-between px-4">
-        <Link to="/" className="flex items-center gap-2">
+        <Link to="/" className="flex min-h-11 min-w-11 items-center gap-2">
           <img src={kidzyLogo.url} alt="Kidzy — كيدزي" className="h-10 w-auto drop-shadow-sm" />
         </Link>
 
@@ -177,7 +177,8 @@ export function Header() {
           <LanguageToggle className="px-2 py-1" />
           <Link
             to="/cart"
-            className="relative inline-flex h-9 w-9 items-center justify-center rounded-full bg-secondary"
+            aria-label={t("nav.cart")}
+            className="relative inline-flex h-11 w-11 items-center justify-center rounded-full bg-secondary"
           >
             <ShoppingCart className="h-4 w-4" />
             {count > 0 && (
@@ -187,9 +188,12 @@ export function Header() {
             )}
           </Link>
           <button
+            type="button"
             onClick={() => setOpen(!open)}
             aria-label={t("nav.menu")}
-            className="inline-flex h-9 w-9 items-center justify-center"
+            aria-expanded={open}
+            aria-controls="mobile-navigation"
+            className="inline-flex h-11 w-11 items-center justify-center"
           >
             {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
           </button>
@@ -197,7 +201,7 @@ export function Header() {
       </div>
 
       {open && (
-        <div className="border-t bg-card px-4 py-3 md:hidden">
+        <div id="mobile-navigation" className="border-t bg-card px-4 py-3 md:hidden">
           <div className="flex flex-col gap-1">
             {navLinks.map((l) => (
               <Link

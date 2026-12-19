@@ -21,6 +21,7 @@ export function EmptyState({
 }: EmptyStateProps) {
   return (
     <div
+      role="status"
       className={`flex flex-col items-center rounded-3xl border-2 border-dashed border-border bg-secondary/20 px-6 py-12 text-center ${className}`}
     >
       {icon && (

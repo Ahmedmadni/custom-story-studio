@@ -1311,12 +1311,18 @@ function CreateWizard() {
                       {pages.map((p, i) => (
                         <button
                           key={p.n}
+                          type="button"
                           onClick={() => goToPage(i)}
                           aria-label={`صفحة ${p.n}`}
-                          className={`h-2.5 rounded-full transition-all ${
-                            i === pageIndex ? "w-7 bg-primary" : "w-2.5 bg-border"
-                          }`}
-                        />
+                          className="flex h-11 w-11 items-center justify-center rounded-full"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`h-2.5 rounded-full transition-all ${
+                              i === pageIndex ? "w-7 bg-primary" : "w-2.5 bg-border"
+                            }`}
+                          />
+                        </button>
                       ))}
                     </div>
                     <Button

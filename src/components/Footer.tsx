@@ -21,22 +21,22 @@ export function Footer() {
           <h3 className="font-display text-lg font-bold">روابط سريعة</h3>
           <ul className="mt-3 space-y-2 text-sm">
             <li>
-              <Link to="/stories" className="text-muted-foreground hover:text-primary">
+              <Link to="/stories" className="flex min-h-11 items-center text-muted-foreground hover:text-primary">
                 مكتبة القصص
               </Link>
             </li>
             <li>
-              <Link to="/books" className="text-muted-foreground hover:text-primary">
+              <Link to="/books" className="flex min-h-11 items-center text-muted-foreground hover:text-primary">
                 الكتب التعليمية
               </Link>
             </li>
             <li>
-              <Link to="/cart" className="text-muted-foreground hover:text-primary">
+              <Link to="/cart" className="flex min-h-11 items-center text-muted-foreground hover:text-primary">
                 سلة المشتريات
               </Link>
             </li>
             <li>
-              <Link to="/my-orders" className="text-muted-foreground hover:text-primary">
+              <Link to="/my-orders" className="flex min-h-11 items-center text-muted-foreground hover:text-primary">
                 متابعة طلباتي
               </Link>
             </li>
@@ -46,27 +46,27 @@ export function Footer() {
           <h3 className="font-display text-lg font-bold">مساعدة وقوانين</h3>
           <ul className="mt-3 space-y-2 text-sm">
             <li>
-              <Link to="/help" className="text-muted-foreground hover:text-primary">
+              <Link to="/help" className="flex min-h-11 items-center text-muted-foreground hover:text-primary">
                 مركز المساعدة
               </Link>
             </li>
             <li>
-              <Link to="/contact" className="text-muted-foreground hover:text-primary">
+              <Link to="/contact" className="flex min-h-11 items-center text-muted-foreground hover:text-primary">
                 تواصل معنا
               </Link>
             </li>
             <li>
-              <Link to="/refund-policy" className="text-muted-foreground hover:text-primary">
+              <Link to="/refund-policy" className="flex min-h-11 items-center text-muted-foreground hover:text-primary">
                 سياسة الاسترجاع
               </Link>
             </li>
             <li>
-              <Link to="/privacy" className="text-muted-foreground hover:text-primary">
+              <Link to="/privacy" className="flex min-h-11 items-center text-muted-foreground hover:text-primary">
                 سياسة الخصوصية
               </Link>
             </li>
             <li>
-              <Link to="/terms" className="text-muted-foreground hover:text-primary">
+              <Link to="/terms" className="flex min-h-11 items-center text-muted-foreground hover:text-primary">
                 شروط الاستخدام
               </Link>
             </li>
@@ -78,7 +78,7 @@ export function Footer() {
             href={adminWaLink("مرحباً! لدي استفسار عن قصص كيدزي 📖")}
             target="_blank"
             rel="noreferrer"
-            className="mt-3 inline-flex items-center gap-2 rounded-full bg-grass px-5 py-2.5 text-sm font-bold text-grass-foreground shadow-md transition-transform hover:scale-105"
+            className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full bg-grass px-5 py-2.5 text-sm font-bold text-grass-foreground shadow-md transition-transform hover:scale-105"
           >
             <MessageCircle className="h-4 w-4" />
             واتساب: 01120016502

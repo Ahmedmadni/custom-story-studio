@@ -208,6 +208,11 @@
   }
 }
 
+:where(a, button, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 3px;
+}
+
 @media print {
   .no-print {
     display: none !important;

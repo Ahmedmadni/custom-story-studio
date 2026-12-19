@@ -62,7 +62,7 @@ export function FavoriteButton({
     },
   });
 
-  const dims = size === "sm" ? "h-8 w-8" : size === "lg" ? "h-11 w-11" : "h-9 w-9";
+  const dims = size === "lg" ? "h-12 w-12" : "h-11 w-11";
   const iconSize = size === "sm" ? "h-4 w-4" : size === "lg" ? "h-5 w-5" : "h-[18px] w-[18px]";
 
   return (
