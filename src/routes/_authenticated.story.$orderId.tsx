@@ -211,7 +211,7 @@ function StoryViewer() {
                   >
                     <span
                       aria-hidden="true"
-                      className={`h-2.5 rounded-full transition-all ${
+                      className={`h-2.5 rounded-full motion-safe:transition-all ${
                         i === current ? "w-7 bg-primary" : "w-2.5 bg-border"
                       }`}
                     />
