@@ -206,6 +206,7 @@ function StoryViewer() {
                     type="button"
                     onClick={() => setCurrent(i)}
                     aria-label={`صفحة ${p.n}`}
+                    aria-current={i === current ? "page" : undefined}
                     className="flex h-11 w-11 items-center justify-center rounded-full"
                   >
                     <span
