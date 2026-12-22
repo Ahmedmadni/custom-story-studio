@@ -411,7 +411,7 @@ function Index() {
               <div className="relative aspect-[3/4] overflow-hidden bg-secondary">
                 <img
                   src={coverUrlOrDefault(s.cover_url)}
-                  alt={s.title}
+                  alt={`غلاف قصة ${s.title}`}
                   loading="lazy"
                   className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
                 />
@@ -575,7 +575,7 @@ function Index() {
                 <div className="relative aspect-[3/4] overflow-hidden">
                   <img
                     src={coverUrlOrDefault(s.cover_url)}
-                    alt={s.title}
+                    alt={`غلاف قصة ${s.title}`}
                     loading="lazy"
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
                   />
