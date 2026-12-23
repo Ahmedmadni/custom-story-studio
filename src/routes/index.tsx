@@ -124,6 +124,7 @@ function Index() {
     <div className="min-h-screen bg-background">
       <Header />
 
+      <main>
       {/* ============ HERO ============ */}
       <section className="relative overflow-hidden">
         <div className="absolute inset-0 -z-10" style={{ background: "var(--gradient-hero)" }} />
@@ -640,6 +641,7 @@ function Index() {
           ))}
         </div>
       </section>
+      </main>
 
       <Footer />
     </div>
