@@ -22,6 +22,7 @@ import iconPuzzles from "@/assets/icon-puzzles.webp";
 import mascotMonster from "@/assets/mascot-monster.webp";
 import mascotChick from "@/assets/mascot-chick.webp";
 import aiLaptop from "@/assets/ai-laptop.webp";
+import { ErrorBlock } from "@/components/ErrorBlock";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { OccasionStrip } from "@/components/OccasionStrip";
@@ -70,10 +71,10 @@ const categories = [
 function Index() {
   const { user } = useAuth();
 
-  const { data: featured } = useQuery({
+  const { data: featured, isError: isFeaturedError, refetch: refetchFeatured } = useQuery({
     queryKey: ["home", "featured-stories"],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("story_templates")
         .select("id, slug, title, summary, category, age_range, cover_url")
         .eq("is_published", true)
@@ -81,6 +82,7 @@ function Index() {
         .eq("content_type", "story")
         .order("created_at", { ascending: false })
         .limit(10);
+      if (error) throw error;
       return data ?? [];
     },
   });
@@ -400,6 +402,9 @@ function Index() {
             عرض الكل ←
           </Link>
         </div>
+        {isFeaturedError && (
+          <ErrorBlock title="تعذّر تحميل القصص المميّزة" onRetry={() => void refetchFeatured()} />
+        )}
         <div className="-mx-4 flex gap-5 overflow-x-auto px-4 pb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {(featured ?? []).map((s, idx) => (
             <Link
