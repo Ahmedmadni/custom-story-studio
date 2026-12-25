@@ -76,6 +76,7 @@ export function ReviewDialog({
         </div>
 
         <Textarea
+          aria-label="تعليقك عن القصة"
           value={body}
           onChange={(e) => setBody(e.target.value)}
           placeholder="اكتب رأيك (اختياري)..."
