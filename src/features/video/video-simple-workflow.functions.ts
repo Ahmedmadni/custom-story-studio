@@ -217,7 +217,7 @@ async function ensureInternalChildReference(
         copied_for_production: true,
         mime_type: contentType,
         size_bytes: bytes.byteLength,
-      } as Json,
+      } as NonNullable<Json>,
       image_approved_at: now,
       image_approved_by: adminUserId,
     })
@@ -324,7 +324,7 @@ export const approveVideoPaymentAndPrepareScenes = createServerFn({ method: "POS
             ...options,
             payment_rejected_at: null,
             payment_rejection_reason: null,
-          } as Json,
+          } as NonNullable<Json>,
         })
         .eq("id", data.videoOrderId);
       if (error) throw new Error("تعذر اعتماد التحويل");

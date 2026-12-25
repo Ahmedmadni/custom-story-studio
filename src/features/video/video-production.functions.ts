@@ -114,7 +114,7 @@ async function requeueJob(admin: Admin, job: Job): Promise<Job | null> {
       status: "queued",
       finished_at: null,
       next_retry_at: null,
-      response_meta: responseMeta as Json,
+      response_meta: responseMeta as NonNullable<Json>,
     })
     .eq("id", job.id)
     .eq("status", job.status)
@@ -205,7 +205,7 @@ async function failJob(admin: Admin, job: Job, error: unknown) {
     .update({
       status,
       last_error: message,
-      response_meta: responseMeta as Json,
+      response_meta: responseMeta as NonNullable<Json>,
       finished_at: new Date().toISOString(),
     })
     .eq("id", job.id);
@@ -266,7 +266,7 @@ async function runReference(admin: Admin, original: Job) {
       .from("video_projects")
       .update({
         reference_image_path: path,
-        reference_image_meta: asset.metadata as Json,
+        reference_image_meta: asset.metadata as NonNullable<Json>,
         production_stage: "image_review",
         status: "processing",
         image_approved_at: null,
@@ -282,7 +282,7 @@ async function runReference(admin: Admin, original: Job) {
       .from("video_jobs")
       .update({
         status: "succeeded",
-        response_meta: { ...jsonObject(job.response_meta), ...asset.metadata } as Json,
+        response_meta: { ...jsonObject(job.response_meta), ...asset.metadata } as NonNullable<Json>,
         finished_at: now,
       })
       .eq("id", job.id);
@@ -433,7 +433,7 @@ async function submitScene(admin: Admin, original: Job) {
       .from("video_jobs")
       .update({
         provider_job_id: submitted.providerJobId,
-        request_meta: { ...submitted.metadata, duration_ms: scene.duration_ms } as Json,
+        request_meta: { ...submitted.metadata, duration_ms: scene.duration_ms } as NonNullable<Json>,
       })
       .eq("id", job.id);
     await admin
@@ -491,7 +491,7 @@ async function persistRemoteClip(
     .from("video_jobs")
     .update({
       status: "succeeded",
-      response_meta: { ...jsonObject(job.response_meta), ...metadata } as Json,
+      response_meta: { ...jsonObject(job.response_meta), ...metadata } as NonNullable<Json>,
       finished_at: now,
     })
     .eq("id", job.id);
@@ -515,7 +515,7 @@ async function pollSceneJob(admin: Admin, job: Job) {
       if (retries <= 3) {
         await admin.from("video_jobs").update({
           next_retry_at: new Date(Date.now() + 10_000 * 2 ** retries + Math.random() * 2_000).toISOString(),
-          response_meta: { ...meta, poll_retry_count: retries } as Json,
+          response_meta: { ...meta, poll_retry_count: retries } as NonNullable<Json>,
         }).eq("id", job.id);
         return;
       }
@@ -707,7 +707,7 @@ export const retryVideoProductionJob = createServerFn({ method: "POST" })
         status: "queued",
         finished_at: null,
         next_retry_at: null,
-        response_meta: responseMeta as Json,
+        response_meta: responseMeta as NonNullable<Json>,
       })
       .eq("id", job.id)
       .eq("status", job.status)

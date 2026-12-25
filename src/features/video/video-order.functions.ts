@@ -280,7 +280,7 @@ export const submitVideoOrder = createServerFn({ method: "POST" })
             payment_method: "vodafone_cash",
             payment_receipt_path: data.paymentReceiptPath,
             receipt_uploaded_at: new Date().toISOString(),
-          } as Json,
+          } as NonNullable<Json>,
         })
         .eq("id", created.video_order_id)
         .eq("user_id", context.userId);
@@ -329,7 +329,7 @@ export const submitVideoOrder = createServerFn({ method: "POST" })
           ai_processing_consent: true,
           ai_processing_consent_at: consentAt,
           ai_processing_consent_version: "video-ai-consent-2026-10-05",
-        } as Json,
+        } as NonNullable<Json>,
       })
       .eq("id", created.video_order_id)
       .eq("user_id", context.userId);
@@ -418,7 +418,7 @@ export const replaceVideoPaymentReceipt = createServerFn({ method: "POST" })
           receipt_uploaded_at: new Date().toISOString(),
           payment_rejected_at: null,
           payment_rejection_reason: null,
-        } as Json,
+        } as NonNullable<Json>,
       })
       .eq("id", data.orderId)
       .eq("user_id", context.userId)

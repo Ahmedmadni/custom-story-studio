@@ -29,7 +29,7 @@ export async function reconcileVideoStoryboardScenes(
     status: "draft" as const,
     approved_at: null,
     approved_by: null,
-    selected_asset_meta: { title: scene.title, motion_prompt: scene.motion_prompt } as Json,
+    selected_asset_meta: { title: scene.title, motion_prompt: scene.motion_prompt } as NonNullable<Json>,
   }));
   const { error: upsertError } = await admin
     .from("video_scenes")
