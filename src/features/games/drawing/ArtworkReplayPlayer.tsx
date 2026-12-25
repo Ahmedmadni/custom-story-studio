@@ -12,6 +12,8 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
   art: HTMLImageElement | null;
   onClose: () => void;
 }) {
+  // Match DrawingDesk's raster surface so translucent layers replay with
+  // identical pixel rounding instead of a different accelerated backend.
   const canvas = useRef<HTMLCanvasElement>(null);
   const [renderer] = useState(createPlaybackRenderer);
   const [position, setPosition] = useState(0);
@@ -29,7 +31,7 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
   const ended = position >= replay.total && elapsed.current >= duration;
   useEffect(() => {
     try {
-      const context = canvas.current?.getContext("2d");
+      const context = canvas.current?.getContext("2d", { willReadFrequently: true });
       if (!context) throw new Error("Playback canvas unavailable");
       renderer.position(context, outline, replay, 0);
     } catch {
@@ -45,7 +47,7 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
       if (previous !== undefined) elapsed.current = Math.min(duration, elapsed.current + (now - previous) * speed);
       previous = now;
       try {
-        const context = canvas.current?.getContext("2d");
+        const context = canvas.current?.getContext("2d", { willReadFrequently: true });
         if (!context) throw new Error("Playback canvas unavailable");
         setPosition(renderer.time(context, outline, replay, elapsed.current, duration));
       } catch {
@@ -108,7 +110,7 @@ export function ArtworkReplayPlayer({ replay, outline, art, onClose }: {
     elapsed.current = playbackTimeAtPosition(replay, next);
     setPosition(next);
     try {
-      const context = canvas.current?.getContext("2d");
+      const context = canvas.current?.getContext("2d", { willReadFrequently: true });
       if (!context) throw new Error("Playback canvas unavailable");
       renderer.position(context, outline, replay, next);
     } catch { setError(true); }
