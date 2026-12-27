@@ -103,6 +103,7 @@ interface DraftPayload {
   whatsapp?: string;
   photoMode?: "cartoon" | "real";
   orientation?: StoryOrientationValue;
+  pagesCount?: 10 | 16;
   contentType?: "story" | "book";
   topic?: string;
   bookCategory?: BookCategoryValue;
@@ -191,7 +192,8 @@ function CreateWizard() {
             setLanguage(p.language ?? "");
             setWhatsapp(p.whatsapp ?? "");
             setPhotoMode(p.photoMode ?? "real");
-            setOrientation(p.orientation ?? "landscape");
+            setOrientation(p.orientation === "portrait" ? "portrait" : "landscape");
+            setPagesCount(p.pagesCount === 16 ? 16 : 10);
             setContentType(p.contentType ?? "story");
             setTopic(p.topic ?? "");
             setBookCategory(p.bookCategory ?? "");
@@ -223,6 +225,7 @@ function CreateWizard() {
       whatsapp,
       photoMode,
       orientation,
+      pagesCount,
       contentType,
       topic,
       bookCategory: bookCategory || undefined,
@@ -239,7 +242,7 @@ function CreateWizard() {
     return () => {
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     };
-  }, [user, step, childName, gender, age, language, whatsapp, photoMode, contentType, topic, bookCategory, readingLevel, bookLength, saveDraftFn]);
+  }, [user, step, childName, gender, age, language, whatsapp, photoMode, orientation, pagesCount, contentType, topic, bookCategory, readingLevel, bookLength, saveDraftFn]);
 
   // Auto-derive reading level from age when book selected
   useEffect(() => {
