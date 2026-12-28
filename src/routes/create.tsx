@@ -1317,6 +1317,7 @@ function CreateWizard() {
                           type="button"
                           onClick={() => goToPage(i)}
                           aria-label={`صفحة ${p.n}`}
+                          aria-current={i === pageIndex ? "page" : undefined}
                           className="flex h-11 w-11 items-center justify-center rounded-full"
                         >
                           <span
