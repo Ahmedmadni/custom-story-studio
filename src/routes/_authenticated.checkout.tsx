@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Camera, Check, Copy, Loader2, Receipt, Send, ShoppingBag, Smartphone } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Footer } from "@/components/Footer";
@@ -21,6 +21,9 @@ import {
   useCart,
 } from "@/features/cart/CartContext";
 import { submitCheckout } from "@/features/orders/checkout.functions";
+import { clearCheckoutAttempt, getCheckoutAttempt, type CheckoutAttempt } from "@/features/orders/checkout-attempt";
+import { RewardDiscountPicker } from "@/features/rewards/RewardDiscountPicker";
+import { REDEMPTION_DISCOUNT_EGP, REDEMPTION_POINTS } from "@/features/rewards/redemption";
 
 import { optimizeImage } from "@/lib/imageOptimize";
 import {
@@ -81,6 +84,34 @@ const RELATION_OPTIONS = [
   "صديق العائلة",
 ];
 
+function emptyItemDraft(): ItemDraft {
+  return {
+    childId: null,
+    childName: "",
+    childNameEn: "",
+    childAge: "",
+    gender: "",
+    notes: "",
+    photo: null,
+    preview: null,
+    language: "ar",
+    photoMode: "cartoon",
+    aspectRatio: "16:9",
+    publishConsent: false,
+    pagesCount: 10,
+    gifterName: "",
+    gifterRelation: "",
+  };
+}
+
+function checkoutStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 function CheckoutPage() {
   const { user } = useAuth();
   const { items, clear } = useCart();
@@ -89,36 +120,20 @@ function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState<"vodafone_cash">("vodafone_cash");
   const [comingSoonOpen, setComingSoonOpen] = useState(false);
 
-  const [drafts, setDrafts] = useState<Record<string, ItemDraft>>(() =>
-    Object.fromEntries(
-      items.map((i) => [
-        i.templateId,
-        {
-          childId: null,
-          childName: "",
-
-          childNameEn: "",
-          childAge: "",
-          gender: "" as const,
-          notes: "",
-          photo: null,
-          preview: null,
-          language: "ar" as LanguageMode,
-          photoMode: "cartoon" as PhotoMode,
-          aspectRatio: "16:9" as AspectRatio,
-          publishConsent: false,
-          pagesCount: 10 as 10 | 16,
-          gifterName: "",
-          gifterRelation: "",
-        },
-      ]),
-    ),
+  const [savedDrafts, setDrafts] = useState<Record<string, ItemDraft>>({});
+  // CartProvider hydrates after a direct load; every populated row needs defaults,
+  // even when the cart was empty at the initial render.
+  const drafts = Object.fromEntries(
+    items.map((item) => [item.templateId, savedDrafts[item.templateId] ?? emptyItemDraft()]),
   );
   const [whatsapp, setWhatsapp] = useState("");
   const [receipt, setReceipt] = useState<File | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [couponCode, setCouponCode] = useState("");
+  const [useReward, setUseReward] = useState(false);
+  const attemptRef = useRef<CheckoutAttempt | null>(null);
+  const submittingRef = useRef(false);
 
   if (items.length === 0) {
     return (
@@ -137,7 +152,7 @@ function CheckoutPage() {
   }
 
   const updateDraft = (id: string, patch: Partial<ItemDraft>) =>
-    setDrafts((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
+    setDrafts((prev) => ({ ...prev, [id]: { ...(prev[id] ?? emptyItemDraft()), ...patch } }));
 
   const onPhotoChange = (id: string, file: File | null) => {
     if (!file) return;
@@ -172,7 +187,7 @@ function CheckoutPage() {
   };
 
   const submit = async () => {
-    if (!user) return;
+    if (!user || submittingRef.current) return;
     if (!isValidEgyptianMobile(whatsapp))
       return toast.error("اكتب رقم واتساب مصري صحيح مثل 01012345678");
     if (!receipt) return toast.error("ارفع صورة إيصال التحويل");
@@ -184,8 +199,16 @@ function CheckoutPage() {
       if (!d?.photo) return toast.error(`ارفع صورة الطفل لـ «${item.title}»`);
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
+      const attempt = getCheckoutAttempt(
+        attemptRef.current,
+        user.id,
+        items.map((item) => item.templateId),
+        checkoutStorage(),
+      );
+      attemptRef.current = attempt;
       // 1) receipt upload (vodafone only)
       let receiptPath = "";
       if (paymentMethod === "vodafone_cash" && receipt) {
@@ -239,6 +262,8 @@ function CheckoutPage() {
       // 3) create orders (Vodafone Cash only — Kashier postponed)
       const result = await submitFn({
         data: {
+          requestId: attempt.requestId,
+          pointsUsed: useReward ? REDEMPTION_POINTS : 0,
           whatsapp: whatsapp.trim(),
           receiptPath,
           printCopy: false,
@@ -248,16 +273,20 @@ function CheckoutPage() {
         },
       });
 
+      clearCheckoutAttempt(attempt, checkoutStorage());
+      attemptRef.current = null;
       clear();
+      const savings = result.couponDiscountEgp + result.packageDiscountEgp + result.pointsDiscountEgp;
       toast.success(
-        result.couponDiscountEgp || result.packageDiscountEgp
-          ? `تم استلام طلبك! وفّرت ${result.couponDiscountEgp + result.packageDiscountEgp} ج 🎉`
+        savings
+          ? `تم استلام طلبك! وفّرت ${savings} ج 🎉`
           : "تم استلام طلبك! سنراجع الإيصال ونرسل القصة على واتساب 🎉",
       );
       void navigate({ to: "/my-orders" });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "حدث خطأ");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -269,7 +298,8 @@ function CheckoutPage() {
   }, 0);
   const packageTier = packageTierFor(items.length);
   const packageDiscount = Math.round((itemsSubtotal * packageTier.discountPct) / 100);
-  const grandTotal = itemsSubtotal - packageDiscount;
+  const pointsDiscount = useReward ? REDEMPTION_DISCOUNT_EGP : 0;
+  const grandTotal = itemsSubtotal - packageDiscount - pointsDiscount;
 
   return (
     <div className="min-h-screen">
@@ -695,6 +725,7 @@ function CheckoutPage() {
                 className="h-9 rounded-full text-center font-bold tracking-wider"
               />
             </label>
+            <RewardDiscountPicker selected={useReward} onChange={setUseReward} disabled={submitting} />
             <div className="my-2 h-px bg-border" />
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">قصص ({items.length})</span>
@@ -706,8 +737,14 @@ function CheckoutPage() {
                 <span className="font-bold">−{packageDiscount} ج</span>
               </div>
             )}
+            {pointsDiscount > 0 && (
+              <div className="flex items-center justify-between text-sm text-grass">
+                <span>خصم النقاط</span>
+                <span className="font-bold">−{pointsDiscount} ج</span>
+              </div>
+            )}
             <p className="text-[11px] text-muted-foreground">
-              يُطبَّق كود الخصم عند تأكيد الطلب — القيمة النهائية تظهر في رسالة التأكيد
+              يُطبَّق كود الخصم عند تأكيد الطلب، ويُتحقق من رصيد النقاط قبل خصمه — القيمة النهائية تظهر في رسالة التأكيد
             </p>
             <div className="my-2 h-px bg-border" />
             <div className="flex items-center justify-between">
