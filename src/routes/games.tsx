@@ -52,7 +52,7 @@ function GamesPage() {
             <button
               key={g}
               onClick={() => setAgeGroup(g)}
-              className={`flex-1 rounded-xl px-3 py-2 text-sm font-bold transition-colors ${
+              className={`flex-1 min-h-11 rounded-xl px-3 py-2 text-sm font-bold transition-colors ${
                 ageGroup === g ? "bg-primary text-primary-foreground" : "bg-secondary"
               }`}
             >
