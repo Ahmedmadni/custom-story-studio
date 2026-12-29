@@ -125,7 +125,7 @@ jobs:
 
   story-draft-browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -144,6 +144,21 @@ jobs:
         run: |
           rm -f .env .env.*
           node scripts/story-draft-browser.mjs
+      - name: Verify checkout hydration, reward selection and idempotent synthetic retry
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/kidzy-browser/node_modules/playwright
+          KIDZY_CHECKOUT_ARTIFACTS: ${{ runner.temp }}/kidzy-checkout-artifacts
+        run: |
+          rm -f .env .env.*
+          node scripts/checkout-contract-browser.mjs
+      - name: Upload synthetic checkout verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: checkout-contract-browser-verification
+          path: ${{ runner.temp }}/kidzy-checkout-artifacts
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload synthetic draft verification evidence
         if: always()
         uses: actions/upload-artifact@v4
