@@ -196,7 +196,7 @@ function StoriesPage() {
             <Button
               asChild
               size="lg"
-              className="h-14 shrink-0 rounded-2xl bg-primary px-8 text-base font-bold text-primary-foreground shadow-[var(--shadow-soft)] hover:opacity-95"
+              className="h-auto min-h-14 max-w-full whitespace-normal rounded-2xl bg-primary px-4 py-3 text-base font-bold text-primary-foreground shadow-[var(--shadow-soft)] hover:opacity-95 sm:h-14 sm:px-8"
             >
               <Link to="/request-story">
                 <Wand2 className="ms-2 h-5 w-5" />
