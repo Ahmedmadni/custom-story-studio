@@ -45,6 +45,14 @@ export const Route = createFileRoute("/stories/")({
         content:
           "تصفح أكثر من 20 قصة أطفال نبيلة وإنسانية بأسلوب كرتوني ثلاثي الأبعاد، واجعل طفلك بطل الحكاية.",
       },
+      { property: "og:title", content: "مكتبة القصص — كيدزي" },
+      {
+        property: "og:description",
+        content:
+          "تصفح أكثر من 20 قصة أطفال نبيلة وإنسانية بأسلوب كرتوني ثلاثي الأبعاد، واجعل طفلك بطل الحكاية.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
     links: [{ rel: "canonical", href: `${SITE_URL}/stories` }],
   }),
