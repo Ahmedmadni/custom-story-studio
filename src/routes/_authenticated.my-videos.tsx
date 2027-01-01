@@ -5,6 +5,7 @@ import { Clock3, Film, Loader2, Receipt, ShoppingCart } from "lucide-react";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/EmptyState";
+import { ErrorBlock } from "@/components/ErrorBlock";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { Button } from "@/components/ui/button";
@@ -53,7 +54,7 @@ function MyVideosPage() {
     onError: (error: Error) => toast.error(error.message || "تعذر تحديث الإيصال"),
   });
 
-  const { data: orders, isLoading } = useQuery({
+  const { data: orders, isLoading, isError, refetch } = useQuery({
     queryKey: ["my-video-orders"],
     queryFn: () => listFn(),
     enabled,
@@ -81,6 +82,8 @@ function MyVideosPage() {
             Array.from({ length: 3 }).map((_, index) => (
               <Skeleton key={index} className="h-28 rounded-3xl" />
             ))
+          ) : isError ? (
+            <ErrorBlock title="تعذّر تحميل طلبات الفيديو" onRetry={() => void refetch()} />
           ) : !orders?.length ? (
             <EmptyState
               icon={<Film className="h-7 w-7" />}
