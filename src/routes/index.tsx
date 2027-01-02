@@ -279,6 +279,7 @@ function Index() {
                   width={512}
                   height={512}
                   loading="lazy"
+                  decoding="async"
                   className="h-24 w-24 object-contain drop-shadow-lg transition-transform group-hover:scale-110 md:h-28 md:w-28"
                 />
                 <h3 className="mt-3 font-display text-base font-extrabold md:text-lg">{f.title}</h3>
@@ -307,6 +308,7 @@ function Index() {
             width={512}
             height={512}
             loading="lazy"
+            decoding="async"
             className="hidden h-40 w-40 object-contain drop-shadow-xl md:block"
           />
           <div className="grid gap-8 md:grid-cols-3">
@@ -349,6 +351,7 @@ function Index() {
             width={512}
             height={512}
             loading="lazy"
+            decoding="async"
             className="hidden h-40 w-40 object-contain drop-shadow-xl md:block"
           />
         </div>
@@ -419,6 +422,7 @@ function Index() {
                   src={coverUrlOrDefault(s.cover_url)}
                   alt={`غلاف قصة ${s.title}`}
                   loading="lazy"
+                  decoding="async"
                   className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/0 to-black/0" />
@@ -476,6 +480,7 @@ function Index() {
                     src={coverUrlOrDefault(tpl.cover_url ?? null)}
                     alt={tpl.title}
                     loading="lazy"
+                    decoding="async"
                     className="h-20 w-16 shrink-0 rounded-xl object-cover"
                   />
                   <div className="min-w-0 flex-1">
@@ -548,6 +553,7 @@ function Index() {
                 width={1024}
                 height={768}
                 loading="lazy"
+                decoding="async"
                 className="relative mx-auto w-full max-w-[520px] drop-shadow-[0_20px_40px_rgba(108,77,255,0.25)]"
               />
             </div>
@@ -583,6 +589,7 @@ function Index() {
                     src={coverUrlOrDefault(s.cover_url)}
                     alt={`غلاف قصة ${s.title}`}
                     loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/70 to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
